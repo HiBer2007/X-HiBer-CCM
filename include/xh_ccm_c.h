@@ -1,0 +1,65 @@
+/**
+ * @file    xh_ccm_c.h
+ * @brief   X-HiBer-CCM 的 C ABI 接口（C 程序直接可用）。
+ *
+ * CCM（Core-Coupled Memory，STM32F4 上为 0x10000000 起的 64 KB）：
+ *   - 零等待周期访问，适合高频读写的表、环、协议重组缓冲；
+ *   - 只有 CPU 能访问，DMA 控制器到不了，DMA 缓冲严禁放这里；
+ *   - 本库同时提供编译期静态放置与运行期分配两种方式。
+ */
+#ifndef XH_CCM_C_H
+#define XH_CCM_C_H
+
+#include "xh_def.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/** @brief 运行期分配器配置。 */
+typedef struct XH_CCM_Config {
+  void *pool_mem;      /**< 内存池起点；nullptr 表示使用链接脚本导出的 CCM 段 */
+  uint32_t pool_size;  /**< 池大小；0 表示使用整个可用段 */
+  const char *name;    /**< 池名（统计/日志用），可为 nullptr */
+} XH_CCM_Config;
+
+/** @brief 分配统计。 */
+typedef struct XH_CCM_Stats {
+  uint32_t capacity;    /**< 池总容量（字节） */
+  uint32_t used;        /**< 当前已分配（字节，含元数据） */
+  uint32_t peak;        /**< 历史峰值（字节） */
+  uint32_t free_bytes;  /**< 当前空闲（字节） */
+  uint32_t alloc_count; /**< 成功分配次数 */
+  uint32_t free_count;  /**< 释放次数 */
+  uint32_t fail_count;  /**< 失败次数 */
+} XH_CCM_Stats;
+
+/** @brief 初始化运行期分配器（在 RTOS 启动前调用）。 */
+XH_Status XH_CCM_Init(const XH_CCM_Config *cfg);
+
+/** @brief 启动阶段（有 RTOS 时创建内部锁；无 RTOS 时为空操作）。 */
+XH_Status XH_CCM_Start(void);
+
+/** @brief 分配 size 字节（首次适应/TLSF，O(1)）。 */
+void *XH_CCM_Alloc(uint32_t size);
+
+/** @brief 分配并对齐到 align 字节（align 必须是 2 的幂）。 */
+void *XH_CCM_AllocAligned(uint32_t size, uint32_t align);
+
+/** @brief 释放。ptr 为 nullptr 时为空操作。 */
+void XH_CCM_Free(void *ptr);
+
+/** @brief 指针是否落在 CCM 地址域内。 */
+bool XH_CCM_IsCCM(const void *ptr);
+
+/** @brief 读取统计。 */
+XH_Status XH_CCM_GetStats(XH_CCM_Stats *out);
+
+/** @brief 版本字符串。 */
+const char *XH_CCM_Version(void);
+
+#ifdef __cplusplus
+} /* extern "C" */
+#endif
+
+#endif /* XH_CCM_C_H */

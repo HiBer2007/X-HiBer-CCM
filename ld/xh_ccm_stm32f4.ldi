@@ -1,0 +1,18 @@
+/*
+ * xh_ccm_stm32f4.ldi —— 链接脚本片段
+ *
+ * 用法：把本文件的 SECTIONS 片段粘贴到工程链接脚本的 SECTIONS 块内。
+ * 前提：MEMORY 中已存在 CCMRAM 区域（CubeMX 生成脚本默认有）：
+ *     CCMRAM (xrw) : ORIGIN = 0x10000000, LENGTH = 64K
+ *
+ * 必须使用 (NOLOAD)：CCM 段初值不会被启动代码搬运。
+ */
+  .xh_ccm (NOLOAD) :
+  {
+    . = ALIGN(8);
+    _sxh_ccm = .;
+    *(.xh_ccm)
+    *(.xh_ccm*)
+    . = ALIGN(8);
+    _exh_ccm = .;
+  } >CCMRAM
