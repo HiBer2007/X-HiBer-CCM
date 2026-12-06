@@ -1,13 +1,51 @@
 /**
  * @file    xh_ccm.cpp
- * @brief   X-HiBer-CCM 模块层：内存池管理与分配器。
+ * @brief   X-HiBer-CCM 模块层：内存池管理、分配器封装、统计与地址域自检。
  *
- * M0 阶段：接口骨架，所有操作返回 XH_STATUS_NOT_SUPPORT。
- * M1 阶段：接入 TLSF 分配器 + .xh_ccm 段，实现全部接口。
+ * 并发策略：分配/释放走短临界区（XH_OS_CriticalEnter）。TLSF 的分配与释放
+ * 都是 O(1)，临界区在微秒级，因此线程与 ISR 都可安全调用，也不需要依赖
+ * XH_OS_Mutex 或 RTOS 是否已启动。
  */
 #include "xh_ccm.hpp"
 
 #include "xh_ccm_bsp.h"
+#include "xh_ccm_tlsf.h"
+
+namespace {
+
+/* 当前只支持单个默认池；多命名池在需要时扩展成数组。 */
+struct XH_CCM_PoolState {
+  XH_CCM_TlsfStorage storage;
+  XH_CCM_Tlsf *tlsf;
+  void *region_start;
+  uint32_t region_size;
+  bool initialized;
+  char name[16];
+
+  /* 对齐分配的"对齐指针 -> 原始块指针"映射（最多 8 条，够用且零动态分配） */
+  struct {
+    void *aligned;
+    void *raw;
+  } aligned_map[8];
+};
+
+XH_CCM_PoolState s_pool;
+
+void CopyName(char *dst, uint32_t cap, const char *src)
+{
+  uint32_t i = 0u;
+  if ((dst == nullptr) || (cap == 0u)) {
+    return;
+  }
+  if (src != nullptr) {
+    for (; (i + 1u) < cap && src[i] != '\0'; ++i) {
+      dst[i] = src[i];
+    }
+  }
+  dst[i] = '\0';
+}
+
+}  // namespace
 
 const char *XH_CCM_Version(void)
 {
@@ -16,31 +54,116 @@ const char *XH_CCM_Version(void)
 
 XH_Status XH_CCM_Init(const XH_CCM_Config *cfg)
 {
-  (void)cfg;
-  return XH_STATUS_NOT_SUPPORT;
+  void *region = nullptr;
+  uint32_t region_size = 0u;
+
+  if ((cfg != nullptr) && (cfg->pool_mem != nullptr) && (cfg->pool_size != 0u)) {
+    region = cfg->pool_mem;
+    region_size = cfg->pool_size;
+  } else {
+    /* 链接脚本导出的 .xh_ccm 段，或芯片默认 CCM 区间（由 BSP 决定） */
+    if (XH_CCM_BSP_GetRegion(&region, &region_size) != XH_STATUS_OK) {
+      return XH_STATUS_INIT_ERR;
+    }
+  }
+
+  if ((region == nullptr) || (region_size < 256u)) {
+    return XH_STATUS_SIZE_ERR;
+  }
+
+  s_pool.tlsf = XH_CCM_TlsfFromStorage(&s_pool.storage);
+  const XH_Status status = XH_CCM_TlsfInit(s_pool.tlsf, region, region_size);
+  if (status != XH_STATUS_OK) {
+    s_pool.initialized = false;
+    return status;
+  }
+
+  s_pool.region_start = region;
+  s_pool.region_size = region_size;
+  s_pool.initialized = true;
+  for (uint32_t i = 0u; i < 8u; ++i) {
+    s_pool.aligned_map[i].aligned = nullptr;
+    s_pool.aligned_map[i].raw = nullptr;
+  }
+  CopyName(s_pool.name, static_cast<uint32_t>(sizeof(s_pool.name)),
+           (cfg != nullptr) ? cfg->name : nullptr);
+  return XH_STATUS_OK;
 }
 
 XH_Status XH_CCM_Start(void)
 {
-  return XH_STATUS_NOT_SUPPORT;
+  /* 分配器不依赖 RTOS 对象，Start 阶段无需动作 */
+  return s_pool.initialized ? XH_STATUS_OK : XH_STATUS_STATE_ERR;
 }
 
 void *XH_CCM_Alloc(uint32_t size)
 {
-  (void)size;
-  return nullptr;
+  if ((!s_pool.initialized) || (size == 0u)) {
+    return nullptr;
+  }
+  const uint32_t token = XH_OS_CriticalEnter();
+  void *ptr = XH_CCM_TlsfAlloc(s_pool.tlsf, size);
+  XH_OS_CriticalExit(token);
+  return ptr;
 }
 
 void *XH_CCM_AllocAligned(uint32_t size, uint32_t align)
 {
-  (void)size;
-  (void)align;
-  return nullptr;
+  if ((!s_pool.initialized) || (size == 0u)) {
+    return nullptr;
+  }
+  if (align <= 8u) {
+    return XH_CCM_Alloc(size);
+  }
+  if (!XH_IsPow2(align)) {
+    return nullptr;
+  }
+  /* 多申请 align 字节，取内部对齐地址，并把映射关系记进小表 */
+  const uint32_t token = XH_OS_CriticalEnter();
+  void *raw = XH_CCM_TlsfAlloc(s_pool.tlsf, size + align);
+  if (raw == nullptr) {
+    XH_OS_CriticalExit(token);
+    return nullptr;
+  }
+  const uintptr_t raw_addr = reinterpret_cast<uintptr_t>(raw);
+  const uintptr_t aligned_addr = (raw_addr + (align - 1u)) & ~static_cast<uintptr_t>(align - 1u);
+  void *aligned = reinterpret_cast<void *>(aligned_addr);
+
+  int32_t slot = -1;
+  for (uint32_t i = 0u; i < 8u; ++i) {
+    if (s_pool.aligned_map[i].aligned == nullptr) {
+      slot = static_cast<int32_t>(i);
+      break;
+    }
+  }
+  if (slot < 0) {
+    XH_CCM_TlsfFree(s_pool.tlsf, raw);
+    XH_OS_CriticalExit(token);
+    return nullptr;
+  }
+  s_pool.aligned_map[slot].aligned = aligned;
+  s_pool.aligned_map[slot].raw = raw;
+  XH_OS_CriticalExit(token);
+  return aligned;
 }
 
 void XH_CCM_Free(void *ptr)
 {
-  (void)ptr;
+  if ((!s_pool.initialized) || (ptr == nullptr)) {
+    return;
+  }
+  const uint32_t token = XH_OS_CriticalEnter();
+  void *raw = ptr;
+  for (uint32_t i = 0u; i < 8u; ++i) {
+    if (s_pool.aligned_map[i].aligned == ptr) {
+      raw = s_pool.aligned_map[i].raw;
+      s_pool.aligned_map[i].aligned = nullptr;
+      s_pool.aligned_map[i].raw = nullptr;
+      break;
+    }
+  }
+  XH_CCM_TlsfFree(s_pool.tlsf, raw);
+  XH_OS_CriticalExit(token);
 }
 
 bool XH_CCM_IsCCM(const void *ptr)
@@ -53,6 +176,23 @@ XH_Status XH_CCM_GetStats(XH_CCM_Stats *out)
   if (out == nullptr) {
     return XH_STATUS_PTR_NULL;
   }
-  *out = XH_CCM_Stats{};
-  return XH_STATUS_NOT_SUPPORT;
+  if (!s_pool.initialized) {
+    *out = XH_CCM_Stats{};
+    return XH_STATUS_STATE_ERR;
+  }
+  XH_CCM_TlsfStats tlsf_stats;
+  const uint32_t token = XH_OS_CriticalEnter();
+  const XH_Status status = XH_CCM_TlsfGetStats(s_pool.tlsf, &tlsf_stats);
+  XH_OS_CriticalExit(token);
+  if (status != XH_STATUS_OK) {
+    return status;
+  }
+  out->capacity = tlsf_stats.capacity;
+  out->used = tlsf_stats.used;
+  out->peak = tlsf_stats.peak;
+  out->free_bytes = tlsf_stats.free_bytes;
+  out->alloc_count = tlsf_stats.alloc_count;
+  out->free_count = tlsf_stats.free_count;
+  out->fail_count = tlsf_stats.fail_count;
+  return XH_STATUS_OK;
 }

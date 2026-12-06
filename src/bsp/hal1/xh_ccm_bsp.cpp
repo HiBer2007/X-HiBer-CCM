@@ -9,9 +9,12 @@
 #include "xh_ccm_bsp.h"
 
 extern "C" {
-/* 链接脚本符号：使用 .xh_ccm 段时需要提供 */
+/* 链接脚本符号：静态 CCM 对象段 */
 extern uint8_t _sxh_ccm[] __attribute__((weak));
 extern uint8_t _exh_ccm[] __attribute__((weak));
+/* 链接脚本符号：静态对象之后剩余的全部 CCM，作为运行期分配池 */
+extern uint8_t _sxh_ccm_pool[] __attribute__((weak));
+extern uint8_t _exh_ccm_pool[] __attribute__((weak));
 }
 
 namespace {
@@ -49,11 +52,25 @@ XH_Status XH_CCM_BSP_GetRegion(void **start, uint32_t *size)
   if ((start == nullptr) || (size == nullptr)) {
     return XH_STATUS_PTR_NULL;
   }
-  if ((_sxh_ccm != nullptr) && (_exh_ccm != nullptr)) {
-    *start = _sxh_ccm;
-    *size = static_cast<uint32_t>(_exh_ccm - _sxh_ccm);
-    return XH_STATUS_OK;
+  /* 1) 优先使用链接脚本为运行期池预留的剩余 CCM */
+  if ((_sxh_ccm_pool != nullptr) && (_exh_ccm_pool != nullptr)) {
+    const uint32_t pool = static_cast<uint32_t>(_exh_ccm_pool - _sxh_ccm_pool);
+    if (pool >= 256u) {
+      *start = _sxh_ccm_pool;
+      *size = pool;
+      return XH_STATUS_OK;
+    }
   }
+  /* 2) 退而使用 .xh_ccm 段本身 */
+  if ((_sxh_ccm != nullptr) && (_exh_ccm != nullptr)) {
+    const uint32_t section = static_cast<uint32_t>(_exh_ccm - _sxh_ccm);
+    if (section >= 256u) {
+      *start = _sxh_ccm;
+      *size = section;
+      return XH_STATUS_OK;
+    }
+  }
+  /* 3) 链接脚本未提供符号：按芯片默认区间 */
   *start = reinterpret_cast<void *>(kDefaultCcmStart);
   *size = kDefaultCcmSize;
   return XH_STATUS_OK;

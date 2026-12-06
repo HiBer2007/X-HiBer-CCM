@@ -28,6 +28,7 @@ endif()
 
 add_library(xhiber_ccm ${XH_CCM_LIB_TYPE}
     ${CMAKE_CURRENT_SOURCE_DIR}/src/module/xh_ccm.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/module/xh_ccm_tlsf.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/bsp/hal${XH_HAL_VERSION}/xh_ccm_bsp.cpp
 )
 
