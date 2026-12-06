@@ -11,6 +11,7 @@
 #define XH_CCM_C_H
 
 #include "xh_def.h"
+#include "xh_os.h"
 
 #ifdef __cplusplus
 extern "C" {
