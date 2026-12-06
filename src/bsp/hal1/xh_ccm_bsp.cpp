@@ -6,7 +6,7 @@
  * 链接脚本可提供 _sxh_ccm / _exh_ccm 两个符号（.xh_ccm 段的起止）；
  * 未提供时回退到按芯片系列给出的默认区间。
  */
-#include "xh_ccm.hpp"
+#include "xh_ccm_bsp.h"
 
 extern "C" {
 /* 链接脚本符号：使用 .xh_ccm 段时需要提供 */

@@ -42,6 +42,11 @@ target_include_directories(xhiber_ccm PRIVATE
 )
 
 target_link_libraries(xhiber_ccm PUBLIC xhiber_base xhiber_base_os)
+# 若宿主工程提供 stm32cubemx 接口目标（STM32CubeMX 生成的工程），
+# 自动继承其包含路径与编译宏（FreeRTOS / CMSIS / HAL 头文件）。
+if(TARGET stm32cubemx)
+    target_link_libraries(xhiber_ccm PRIVATE stm32cubemx)
+endif()
 
 set_target_properties(xhiber_ccm PROPERTIES
     C_STANDARD 23
