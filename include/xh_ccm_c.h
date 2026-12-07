@@ -60,7 +60,19 @@ void XH_CCM_Free(void *ptr);
  * 用法：`XH_CCM_CODE int FastAdd(int a, int b) { return a + b; }`
  * @note 加 `noinline` 防止被内联掉导致段为空。
  */
+#ifndef XH_CCM_CODE_EXEC
+/*! 目标芯片的 CCM 能否被取指。**STM32F4 为 0**：CCM 只挂 D-bus，
+    从 0x10000000 取指会直接 HardFault（已在 RM C 板上实测确认）。
+    可执行 CCM/ITCM 的系列（如 H7 的 ITCM）可把本宏置 1。 */
+#define XH_CCM_CODE_EXEC 0
+#endif
+
+#if XH_CCM_CODE_EXEC
 #define XH_CCM_CODE __attribute__((section(".xh_ccm_code"), noinline))
+#else
+/* 不可执行：函数留在 Flash，标记退化为空，保证代码可移植 */
+#define XH_CCM_CODE
+#endif
 
 /** @brief CCM 指令段的字节数（0 表示没有标记任何函数）。 */
 uint32_t XH_CCM_CodeSize(void);
