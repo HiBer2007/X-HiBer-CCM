@@ -2,7 +2,7 @@
  * @file    xh_ccm.cpp
  * @brief   X-HiBer-CCM 模块层：内存池管理、分配器封装、统计与地址域自检。
  *
- * 并发策略：分配/释放走短临界区（XH_OS_CriticalEnter）。TLSF 的分配与释放
+ * 并发策略：分配/释放走短临界区（XH_OS_v1_CriticalEnter）。TLSF 的分配与释放
  * 都是 O(1)，临界区在微秒级，因此线程与 ISR 都可安全调用，也不需要依赖
  * XH_OS_Mutex 或 RTOS 是否已启动。
  */
@@ -178,9 +178,9 @@ void *CcmAlloc(uint32_t size)
   if ((!s_pool.initialized) || (size == 0u)) {
     return nullptr;
   }
-  const uint32_t token = XH_OS_CriticalEnter();
+  const uint32_t token = XH_OS_v1_CriticalEnter();
   void *ptr = XH_CCM_TlsfAlloc(s_pool.tlsf, size);
-  XH_OS_CriticalExit(token);
+  XH_OS_v1_CriticalExit(token);
   return ptr;
 }
 
@@ -196,10 +196,10 @@ void *CcmAllocAligned(uint32_t size, uint32_t align)
     return nullptr;
   }
   /* 多申请 align 字节，取内部对齐地址，并把映射关系记进小表 */
-  const uint32_t token = XH_OS_CriticalEnter();
+  const uint32_t token = XH_OS_v1_CriticalEnter();
   void *raw = XH_CCM_TlsfAlloc(s_pool.tlsf, size + align);
   if (raw == nullptr) {
-    XH_OS_CriticalExit(token);
+    XH_OS_v1_CriticalExit(token);
     return nullptr;
   }
   const uintptr_t raw_addr = reinterpret_cast<uintptr_t>(raw);
@@ -215,12 +215,12 @@ void *CcmAllocAligned(uint32_t size, uint32_t align)
   }
   if (slot < 0) {
     XH_CCM_TlsfFree(s_pool.tlsf, raw);
-    XH_OS_CriticalExit(token);
+    XH_OS_v1_CriticalExit(token);
     return nullptr;
   }
   s_pool.aligned_map[slot].aligned = aligned;
   s_pool.aligned_map[slot].raw = raw;
-  XH_OS_CriticalExit(token);
+  XH_OS_v1_CriticalExit(token);
   return aligned;
 }
 
@@ -229,7 +229,7 @@ void CcmFree(void *ptr)
   if ((!s_pool.initialized) || (ptr == nullptr)) {
     return;
   }
-  const uint32_t token = XH_OS_CriticalEnter();
+  const uint32_t token = XH_OS_v1_CriticalEnter();
   void *raw = ptr;
   for (uint32_t i = 0u; i < 8u; ++i) {
     if (s_pool.aligned_map[i].aligned == ptr) {
@@ -240,7 +240,7 @@ void CcmFree(void *ptr)
     }
   }
   XH_CCM_TlsfFree(s_pool.tlsf, raw);
-  XH_OS_CriticalExit(token);
+  XH_OS_v1_CriticalExit(token);
 }
 
 bool CcmIsCCM(const void *ptr)
@@ -258,9 +258,9 @@ XH_Status CcmGetStats(XH_CCM_Stats *out)
     return XH_STATUS_STATE_ERR;
   }
   XH_CCM_TlsfStats tlsf_stats;
-  const uint32_t token = XH_OS_CriticalEnter();
+  const uint32_t token = XH_OS_v1_CriticalEnter();
   const XH_Status status = XH_CCM_TlsfGetStats(s_pool.tlsf, &tlsf_stats);
-  XH_OS_CriticalExit(token);
+  XH_OS_v1_CriticalExit(token);
   if (status != XH_STATUS_OK) {
     return status;
   }
