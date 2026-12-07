@@ -58,4 +58,4 @@ uint8_t *buf = XH_CCM_Alloc(512);
 
 ## 许可
 
-MIT，见 [LICENSE](LICENSE)。
+LGPL-3.0，见 [LICENSE](LICENSE)。
