@@ -75,8 +75,49 @@ const char *XH_CCM_Version(void)
   return "0.1.0";
 }
 
+/* 链接脚本提供的 CCM 指令段边界（主机测试时不存在，弱符号为 0） */
+extern "C" {
+extern uint32_t _sxh_ccm_code[] __attribute__((weak));
+extern uint32_t _exh_ccm_code[] __attribute__((weak));
+extern uint32_t _sixh_ccm_code[] __attribute__((weak));
+}
+
+namespace {
+
+/** 把 .xh_ccm_code 段从 Flash 搬到 CCM，并保证搬运完成后才可能取指。 */
+void LoadCodeSection(void)
+{
+  if ((_sxh_ccm_code == nullptr) || (_exh_ccm_code == nullptr) || (_sixh_ccm_code == nullptr)) {
+    return;
+  }
+  const uintptr_t size = reinterpret_cast<uintptr_t>(_exh_ccm_code) -
+                         reinterpret_cast<uintptr_t>(_sxh_ccm_code);
+  if (size == 0u) {
+    return;
+  }
+  std::memcpy(_sxh_ccm_code, _sixh_ccm_code, size);
+  __asm volatile ("dsb 0xF" ::: "memory");
+  __asm volatile ("isb 0xF" ::: "memory");
+}
+
+}  // namespace
+
+uint32_t XH_CCM_CodeSize(void)
+{
+  if ((_sxh_ccm_code == nullptr) || (_exh_ccm_code == nullptr)) {
+    return 0u;
+  }
+  return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(_exh_ccm_code) -
+                               reinterpret_cast<uintptr_t>(_sxh_ccm_code));
+}
+
+void *XH_CCM_CodeBase(void)
+{
+  return (_sxh_ccm_code == nullptr) ? nullptr : static_cast<void *>(_sxh_ccm_code);
+}
 XH_Status XH_CCM_Init(const XH_CCM_Config *cfg)
 {
+  LoadCodeSection();
   void *region = nullptr;
   uint32_t region_size = 0u;
 

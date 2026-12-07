@@ -50,6 +50,23 @@ void *XH_CCM_AllocAligned(uint32_t size, uint32_t align);
 /** @brief 释放。ptr 为 nullptr 时为空操作。 */
 void XH_CCM_Free(void *ptr);
 
+/**
+ * @brief 把函数放进 CCM 指令段（`.xh_ccm_code`）。
+ *
+ * 该段的 VMA 在 CCM、LMA 在 Flash，`XH_CCM_Init()` 启动时整段搬入 CCM。
+ * 因为是链接段，链接器会把段内地址全部解析成 CCM 地址，函数之间的 `bl`
+ * 相对分支天然正确——不像运行期 `XH_CCM_LoadCode()` 只适用于自包含函数。
+ *
+ * 用法：`XH_CCM_CODE int FastAdd(int a, int b) { return a + b; }`
+ * @note 加 `noinline` 防止被内联掉导致段为空。
+ */
+#define XH_CCM_CODE __attribute__((section(".xh_ccm_code"), noinline))
+
+/** @brief CCM 指令段的字节数（0 表示没有标记任何函数）。 */
+uint32_t XH_CCM_CodeSize(void);
+
+/** @brief CCM 指令段的起始地址（0 表示链接脚本未提供该段）。 */
+void *XH_CCM_CodeBase(void);
 /** @brief 指针是否落在 CCM 地址域内。 */
 bool XH_CCM_IsCCM(const void *ptr);
 

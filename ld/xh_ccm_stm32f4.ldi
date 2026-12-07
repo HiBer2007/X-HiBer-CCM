@@ -5,11 +5,13 @@
  * 前提：MEMORY 中已存在 CCMRAM 区域（CubeMX 生成脚本默认有）：
  *     CCMRAM (xrw) : ORIGIN = 0x10000000, LENGTH = 64K
  *
- * 必须使用 (NOLOAD)：CCM 段初值不会被启动代码搬运。
- *
- * 两段的分工：
+ * 三段的分工（按顺序占用 CCM）：
  *   .xh_ccm      —— 静态对象（XH_CCM_DEFINE 定义的变量），NOLOAD
- *   .xh_ccm_pool —— 静态对象之后的剩余 CCM，整块交给运行期分配器
+ *   .xh_ccm_code —— 用 XH_CCM_CODE 标记的函数：VMA 在 CCM、LMA 在 Flash，
+ *                   启动时由 XH_CCM_Init() 整段搬到 CCM 执行（零等待取指）。
+ *                   用链接段而不是运行期拷贝，是为了让链接器把段内所有地址
+ *                   解析成 CCM 地址，`bl` 相对分支天然正确。
+ *   .xh_ccm_pool —— 剩余 CCM，整块交给运行期分配器，NOLOAD
  */
   .xh_ccm (NOLOAD) :
   {
@@ -20,6 +22,17 @@
     . = ALIGN(8);
     _exh_ccm = .;
   } >CCMRAM
+
+  .xh_ccm_code :
+  {
+    . = ALIGN(4);
+    _sxh_ccm_code = .;
+    *(.xh_ccm_code)
+    *(.xh_ccm_code*)
+    . = ALIGN(4);
+    _exh_ccm_code = .;
+  } >CCMRAM AT> FLASH
+  _sixh_ccm_code = LOADADDR(.xh_ccm_code);
 
   .xh_ccm_pool (NOLOAD) :
   {
