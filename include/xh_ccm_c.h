@@ -56,6 +56,23 @@ bool XH_CCM_IsCCM(const void *ptr);
 /** @brief 读取统计。 */
 XH_Status XH_CCM_GetStats(XH_CCM_Stats *out);
 
+/**
+ * @brief 把 Flash 里的机器码搬到 CCM 并返回可直接调用的入口。
+ *
+ * CCM 挂在 CPU 总线上、零等待，把热点函数体搬到 CCM 执行可显著减少取指停顿。
+ * 拷贝完成后执行 DSB/ISB 屏障，返回的指针已置 Thumb 位，可直接当函数指针调用。
+ *
+ * @param flash_src 源地址（Flash 中的函数首地址）
+ * @param size      字节数（须覆盖整段代码，含其字面量池）
+ * @param ccm_code  输出：CCM 中的可执行入口
+ *
+ * @note 被搬运的函数**不能包含对其它函数的 PC 相对分支**（`bl` 的偏移相对 PC，
+ *       搬走后会失效）。自包含的热点函数（纯计算、无外部调用）可直接用；
+ *       需要整段代码迁移时，改用链接脚本 `.xh_ccm_code` 段方案（见 README）。
+ * @note 分配的 CCM 内存不会自动释放，重复加载同一函数会重复占用。
+ */
+XH_Status XH_CCM_LoadCode(const void *flash_src, uint32_t size, void **ccm_code);
+
 /** @brief 版本字符串。 */
 const char *XH_CCM_Version(void);
 

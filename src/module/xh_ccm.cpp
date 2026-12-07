@@ -47,6 +47,27 @@ void CopyName(char *dst, uint32_t cap, const char *src)
 
 }  // namespace
 
+XH_Status XH_CCM_LoadCode(const void *flash_src, uint32_t size, void **ccm_code)
+{
+  if ((flash_src == nullptr) || (size == 0u) || (ccm_code == nullptr)) {
+    return XH_STATUS_ARG_ERR;
+  }
+  *ccm_code = nullptr;
+  /* 32 字节对齐：F4 的 Flash 取指按 128 位（16 字节）预取，
+     CCM 虽无等待态，按 32 字节对齐可保证一次装载不被拆到两个总线周期。 */
+  void *dst = XH_CCM_AllocAligned(size, 32u);
+  if (dst == nullptr) {
+    return XH_STATUS_NO_MEM;
+  }
+  std::memcpy(dst, flash_src, size);
+  /* 拷贝完成后必须等写缓冲落地、并刷新流水线，否则可能取到旧指令 */
+  __asm volatile ("dsb 0xF" ::: "memory");
+  __asm volatile ("isb 0xF" ::: "memory");
+  /* Thumb 状态：入口地址最低位置 1 */
+  *ccm_code = reinterpret_cast<void *>(reinterpret_cast<uintptr_t>(dst) | 1u);
+  return XH_STATUS_OK;
+}
+
 const char *XH_CCM_Version(void)
 {
   return "0.1.0";
