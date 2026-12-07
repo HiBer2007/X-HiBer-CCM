@@ -11,12 +11,12 @@
 - **多命名池**：按用途隔离（例如某张表、某类缓冲），互不挤占。
 - **统计可观测**：容量 / 已用 / 峰值 / 失败次数，便于上板压测。
 - **地址域自检**：`XH_CCM_IsCCM()` / `XH_CCM_BSP_IsCCM()` 供调用方做「这块内存能不能给 DMA 用」的断言。
-- 只依赖 `X-HiBer-Base`（状态码、OS 抽象），不依赖任何通讯库。
+- 只依赖 `X-HiBer-OS`（状态码、OS 抽象），不依赖任何通讯库。
 
 ## 快速开始
 
 ```cmake
-add_subdirectory(submodules/X-HiBer-Base)
+add_subdirectory(submodules/X-HiBer-OS)
 add_subdirectory(submodules/X-HiBer-CCM)
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE xhiber_ccm)
 ```
