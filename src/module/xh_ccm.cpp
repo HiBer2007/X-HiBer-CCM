@@ -11,6 +11,8 @@
 #include "xh_ccm_bsp.h"
 #include "xh_ccm_tlsf.h"
 
+#include <cstring>
+
 namespace {
 
 /* 当前只支持单个默认池；多命名池在需要时扩展成数组。 */
