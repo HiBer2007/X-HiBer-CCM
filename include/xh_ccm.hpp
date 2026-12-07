@@ -60,4 +60,33 @@ class XH_CCM_Block {
   void *ptr_;
 };
 
+namespace XH {
+namespace CCM {
+
+/** @brief CCM 分配器（权威接口；C 函数 XH_CCM_* 是它的浅封装）。 */
+class Pool {
+ public:
+  /** @brief 初始化分配器；cfg 为 nullptr 时用链接脚本导出的 .xh_ccm 段。 */
+  static XH_Status Init(const XH_CCM_Config *cfg = nullptr);
+  static XH_Status Start();
+
+  static void *Alloc(uint32_t size);
+  static void *AllocAligned(uint32_t size, uint32_t align);
+  static void Free(void *ptr);
+
+  static bool IsCCM(const void *ptr);
+  static XH_Status Stats(XH_CCM_Stats *out);
+
+  /** @brief 把 Flash 里的机器码搬到 CCM，返回可直接调用的入口。 */
+  static XH_Status LoadCode(const void *flash_src, uint32_t size, void **ccm_code);
+
+  /** @brief .xh_ccm_code 段字节数与起始地址（未启用时为 0 / nullptr）。 */
+  static uint32_t CodeSize();
+  static void *CodeBase();
+
+  static const char *Version();
+};
+
+}  // namespace CCM
+}  // namespace XH
 #endif /* XH_CCM_HPP */

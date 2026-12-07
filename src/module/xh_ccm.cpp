@@ -49,7 +49,7 @@ void CopyName(char *dst, uint32_t cap, const char *src)
 
 }  // namespace
 
-XH_Status XH_CCM_LoadCode(const void *flash_src, uint32_t size, void **ccm_code)
+XH_Status CcmLoadCode(const void *flash_src, uint32_t size, void **ccm_code)
 {
   if ((flash_src == nullptr) || (size == 0u) || (ccm_code == nullptr)) {
     return XH_STATUS_ARG_ERR;
@@ -57,7 +57,7 @@ XH_Status XH_CCM_LoadCode(const void *flash_src, uint32_t size, void **ccm_code)
   *ccm_code = nullptr;
   /* 32 字节对齐：F4 的 Flash 取指按 128 位（16 字节）预取，
      CCM 虽无等待态，按 32 字节对齐可保证一次装载不被拆到两个总线周期。 */
-  void *dst = XH_CCM_AllocAligned(size, 32u);
+  void *dst = CcmAllocAligned(size, 32u);
   if (dst == nullptr) {
     return XH_STATUS_NO_MEM;
   }
@@ -70,7 +70,7 @@ XH_Status XH_CCM_LoadCode(const void *flash_src, uint32_t size, void **ccm_code)
   return XH_STATUS_OK;
 }
 
-const char *XH_CCM_Version(void)
+const char *CcmVersion(void)
 {
   return "0.1.0";
 }
@@ -102,7 +102,7 @@ void LoadCodeSection(void)
 
 }  // namespace
 
-uint32_t XH_CCM_CodeSize(void)
+uint32_t CcmCodeSize(void)
 {
   if ((_sxh_ccm_code == nullptr) || (_exh_ccm_code == nullptr)) {
     return 0u;
@@ -111,11 +111,11 @@ uint32_t XH_CCM_CodeSize(void)
                                reinterpret_cast<uintptr_t>(_sxh_ccm_code));
 }
 
-void *XH_CCM_CodeBase(void)
+void *CcmCodeBase(void)
 {
   return (_sxh_ccm_code == nullptr) ? nullptr : static_cast<void *>(_sxh_ccm_code);
 }
-XH_Status XH_CCM_Init(const XH_CCM_Config *cfg)
+XH_Status CcmInit(const XH_CCM_Config *cfg)
 {
   LoadCodeSection();
   void *region = nullptr;
@@ -154,13 +154,13 @@ XH_Status XH_CCM_Init(const XH_CCM_Config *cfg)
   return XH_STATUS_OK;
 }
 
-XH_Status XH_CCM_Start(void)
+XH_Status CcmStart(void)
 {
   /* 分配器不依赖 RTOS 对象，Start 阶段无需动作 */
   return s_pool.initialized ? XH_STATUS_OK : XH_STATUS_STATE_ERR;
 }
 
-void *XH_CCM_Alloc(uint32_t size)
+void *CcmAlloc(uint32_t size)
 {
   if ((!s_pool.initialized) || (size == 0u)) {
     return nullptr;
@@ -171,13 +171,13 @@ void *XH_CCM_Alloc(uint32_t size)
   return ptr;
 }
 
-void *XH_CCM_AllocAligned(uint32_t size, uint32_t align)
+void *CcmAllocAligned(uint32_t size, uint32_t align)
 {
   if ((!s_pool.initialized) || (size == 0u)) {
     return nullptr;
   }
   if (align <= 8u) {
-    return XH_CCM_Alloc(size);
+    return CcmAlloc(size);
   }
   if (!XH_IsPow2(align)) {
     return nullptr;
@@ -211,7 +211,7 @@ void *XH_CCM_AllocAligned(uint32_t size, uint32_t align)
   return aligned;
 }
 
-void XH_CCM_Free(void *ptr)
+void CcmFree(void *ptr)
 {
   if ((!s_pool.initialized) || (ptr == nullptr)) {
     return;
@@ -230,12 +230,12 @@ void XH_CCM_Free(void *ptr)
   XH_OS_CriticalExit(token);
 }
 
-bool XH_CCM_IsCCM(const void *ptr)
+bool CcmIsCCM(const void *ptr)
 {
   return XH_CCM_BSP_IsCCM(ptr);
 }
 
-XH_Status XH_CCM_GetStats(XH_CCM_Stats *out)
+XH_Status CcmGetStats(XH_CCM_Stats *out)
 {
   if (out == nullptr) {
     return XH_STATUS_PTR_NULL;
@@ -260,3 +260,53 @@ XH_Status XH_CCM_GetStats(XH_CCM_Stats *out)
   out->fail_count = tlsf_stats.fail_count;
   return XH_STATUS_OK;
 }
+
+// ===========================================================================
+// 权威接口（C++）：XH::CCM::Pool
+// ===========================================================================
+namespace XH {
+namespace CCM {
+
+XH_Status Pool::Init(const XH_CCM_Config *cfg) { return CcmInit(cfg); }
+XH_Status Pool::Start() { return CcmStart(); }
+
+void *Pool::Alloc(uint32_t size) { return CcmAlloc(size); }
+void *Pool::AllocAligned(uint32_t size, uint32_t align) { return CcmAllocAligned(size, align); }
+void Pool::Free(void *ptr) { CcmFree(ptr); }
+
+bool Pool::IsCCM(const void *ptr) { return CcmIsCCM(ptr); }
+XH_Status Pool::Stats(XH_CCM_Stats *out) { return CcmGetStats(out); }
+
+XH_Status Pool::LoadCode(const void *flash_src, uint32_t size, void **ccm_code) {
+  return CcmLoadCode(flash_src, size, ccm_code);
+}
+
+uint32_t Pool::CodeSize() { return CcmCodeSize(); }
+void *Pool::CodeBase() { return CcmCodeBase(); }
+const char *Pool::Version() { return CcmVersion(); }
+
+}  // namespace CCM
+}  // namespace XH
+
+// ===========================================================================
+// C 兼容层：只做转调
+// ===========================================================================
+extern "C" {
+
+XH_Status XH_CCM_Init(const XH_CCM_Config *cfg) { return XH::CCM::Pool::Init(cfg); }
+XH_Status XH_CCM_Start(void) { return XH::CCM::Pool::Start(); }
+void *XH_CCM_Alloc(uint32_t size) { return XH::CCM::Pool::Alloc(size); }
+void *XH_CCM_AllocAligned(uint32_t size, uint32_t align) {
+  return XH::CCM::Pool::AllocAligned(size, align);
+}
+void XH_CCM_Free(void *ptr) { XH::CCM::Pool::Free(ptr); }
+bool XH_CCM_IsCCM(const void *ptr) { return XH::CCM::Pool::IsCCM(ptr); }
+XH_Status XH_CCM_GetStats(XH_CCM_Stats *out) { return XH::CCM::Pool::Stats(out); }
+XH_Status XH_CCM_LoadCode(const void *flash_src, uint32_t size, void **ccm_code) {
+  return XH::CCM::Pool::LoadCode(flash_src, size, ccm_code);
+}
+uint32_t XH_CCM_CodeSize(void) { return XH::CCM::Pool::CodeSize(); }
+void *XH_CCM_CodeBase(void) { return XH::CCM::Pool::CodeBase(); }
+const char *XH_CCM_Version(void) { return XH::CCM::Pool::Version(); }
+
+}  // extern "C"
