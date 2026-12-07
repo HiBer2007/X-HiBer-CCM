@@ -13,6 +13,19 @@
 
 #include <cstring>
 
+/* 内部实现原型：C 兼容层（XH_CCM_*）只做转调，真正逻辑在下面的 Ccm* 函数里 */
+static void *CcmAlloc(uint32_t size);
+static void *CcmAllocAligned(uint32_t size, uint32_t align);
+static void CcmFree(void *ptr);
+static XH_Status CcmInit(const XH_CCM_Config *cfg);
+static XH_Status CcmStart(void);
+static bool CcmIsCCM(const void *ptr);
+static XH_Status CcmGetStats(XH_CCM_Stats *out);
+static XH_Status CcmLoadCode(const void *flash_src, uint32_t size, void **ccm_code);
+static uint32_t CcmCodeSize(void);
+static void *CcmCodeBase(void);
+static const char *CcmVersion(void);
+
 namespace {
 
 /* 当前只支持单个默认池；多命名池在需要时扩展成数组。 */
