@@ -46,6 +46,27 @@ uint8_t *buf = XH_CCM_Alloc(512);
 | 容量 | STM32F407 为 64 KB；F303 为 8 KB；具体见芯片手册 |
 | 线程栈 | 不参与 DMA，可以放 CCM；是否接入由上层决定 |
 
+## 指令加速（把 Flash 代码搬进 CCM）
+
+CCM 挂在 CPU 总线上、零等待，把热点函数的机器码搬到 CCM 执行能显著减少取指停顿。
+
+```c
+/* 运行期搬运：从 Flash 把函数体拷到 CCM，返回可直接调用的入口（Thumb 位已置） */
+void *fast_ptr = nullptr;
+if (XH_CCM_LoadCode((const void *)slow_fn, fn_bytes, &fast_ptr) == XH_STATUS_OK) {
+  int (*fast_fn)(int, int) = (int (*)(int, int))fast_ptr;
+  fast_fn(1, 2);   /* 从 CCM 取指执行 */
+}
+```
+
+拷贝完成后库会执行 `DSB`/`ISB` 屏障并置 Thumb 位，调用方拿到即可用。
+
+**限制（务必注意）**：`bl` 是 PC 相对分支，整段函数搬走后对其它函数的调用偏移会失效。
+因此运行期搬运只适用于**自包含的热点函数**（纯计算、不调用外部函数、不含指向外部代码的字面量）。
+
+需要迁移整段代码时改用链接脚本方案：把热点源文件编译进 `.xh_ccm_code` 段
+（VMA 放 CCM、LMA 留 Flash），启动时整段从 Flash 拷到 CCM，链接器会把段内地址
+全部解析成 CCM 地址，分支自然正确。这样不受上面那条限制。
 ## 文档
 
 | 文档 | 内容 |
