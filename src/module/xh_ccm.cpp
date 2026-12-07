@@ -323,3 +323,24 @@ void *XH_CCM_v1_CodeBase(void) { return XH::CCM::Pool::CodeBase(); }
 const char *XH_CCM_v1_Version(void) { return XH::CCM::Pool::Version(); }
 
 }  // extern "C"
+// ===========================================================================
+// 对 X-HiBer-OS 的**软依赖供给**：OS 用弱符号声明这个钩子，
+// 只有链接了本库时它才存在，OS 线程的 stack_in_ccm 才会真正拿到 CCM 栈。
+// 没有本库时 OS 的弱默认实现返回 nullptr，自动退回 RTOS 堆——OS 照常工作。
+// ===========================================================================
+extern "C" {
+
+volatile uint32_t g_ccm_thread_stack_last = 0u;
+volatile uint32_t g_ccm_thread_stack_count = 0u;
+
+void *XH_OS_v1_AllocThreadStack(uint32_t size)
+{
+  void *p = XH::CCM::Pool::AllocAligned(size, 8u);
+  if (p != nullptr) {
+    g_ccm_thread_stack_last = reinterpret_cast<uint32_t>(p);
+    ++g_ccm_thread_stack_count;
+  }
+  return p;
+}
+
+}  // extern "C"
