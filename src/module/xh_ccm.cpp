@@ -306,20 +306,20 @@ const char *Pool::Version() { return CcmVersion(); }
 // ===========================================================================
 extern "C" {
 
-XH_Status XH_CCM_Init(const XH_CCM_Config *cfg) { return XH::CCM::Pool::Init(cfg); }
-XH_Status XH_CCM_Start(void) { return XH::CCM::Pool::Start(); }
-void *XH_CCM_Alloc(uint32_t size) { return XH::CCM::Pool::Alloc(size); }
-void *XH_CCM_AllocAligned(uint32_t size, uint32_t align) {
+XH_Status XH_CCM_v1_Init(const XH_CCM_Config *cfg) { return XH::CCM::Pool::Init(cfg); }
+XH_Status XH_CCM_v1_Start(void) { return XH::CCM::Pool::Start(); }
+void *XH_CCM_v1_Alloc(uint32_t size) { return XH::CCM::Pool::Alloc(size); }
+void *XH_CCM_v1_AllocAligned(uint32_t size, uint32_t align) {
   return XH::CCM::Pool::AllocAligned(size, align);
 }
-void XH_CCM_Free(void *ptr) { XH::CCM::Pool::Free(ptr); }
-bool XH_CCM_IsCCM(const void *ptr) { return XH::CCM::Pool::IsCCM(ptr); }
-XH_Status XH_CCM_GetStats(XH_CCM_Stats *out) { return XH::CCM::Pool::Stats(out); }
-XH_Status XH_CCM_LoadCode(const void *flash_src, uint32_t size, void **ccm_code) {
+void XH_CCM_v1_Free(void *ptr) { XH::CCM::Pool::Free(ptr); }
+bool XH_CCM_v1_IsCCM(const void *ptr) { return XH::CCM::Pool::IsCCM(ptr); }
+XH_Status XH_CCM_v1_GetStats(XH_CCM_Stats *out) { return XH::CCM::Pool::Stats(out); }
+XH_Status XH_CCM_v1_LoadCode(const void *flash_src, uint32_t size, void **ccm_code) {
   return XH::CCM::Pool::LoadCode(flash_src, size, ccm_code);
 }
-uint32_t XH_CCM_CodeSize(void) { return XH::CCM::Pool::CodeSize(); }
-void *XH_CCM_CodeBase(void) { return XH::CCM::Pool::CodeBase(); }
-const char *XH_CCM_Version(void) { return XH::CCM::Pool::Version(); }
+uint32_t XH_CCM_v1_CodeSize(void) { return XH::CCM::Pool::CodeSize(); }
+void *XH_CCM_v1_CodeBase(void) { return XH::CCM::Pool::CodeBase(); }
+const char *XH_CCM_v1_Version(void) { return XH::CCM::Pool::Version(); }
 
 }  // extern "C"

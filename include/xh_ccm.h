@@ -36,26 +36,26 @@ typedef struct XH_CCM_Stats {
 } XH_CCM_Stats;
 
 /** @brief 初始化运行期分配器（在 RTOS 启动前调用）。 */
-XH_Status XH_CCM_Init(const XH_CCM_Config *cfg);
+XH_Status XH_CCM_v1_Init(const XH_CCM_Config *cfg);
 
 /** @brief 启动阶段（有 RTOS 时创建内部锁；无 RTOS 时为空操作）。 */
-XH_Status XH_CCM_Start(void);
+XH_Status XH_CCM_v1_Start(void);
 
 /** @brief 分配 size 字节（首次适应/TLSF，O(1)）。 */
-void *XH_CCM_Alloc(uint32_t size);
+void *XH_CCM_v1_Alloc(uint32_t size);
 
 /** @brief 分配并对齐到 align 字节（align 必须是 2 的幂）。 */
-void *XH_CCM_AllocAligned(uint32_t size, uint32_t align);
+void *XH_CCM_v1_AllocAligned(uint32_t size, uint32_t align);
 
 /** @brief 释放。ptr 为 nullptr 时为空操作。 */
-void XH_CCM_Free(void *ptr);
+void XH_CCM_v1_Free(void *ptr);
 
 /**
  * @brief 把函数放进 CCM 指令段（`.xh_ccm_code`）。
  *
- * 该段的 VMA 在 CCM、LMA 在 Flash，`XH_CCM_Init()` 启动时整段搬入 CCM。
+ * 该段的 VMA 在 CCM、LMA 在 Flash，`XH_CCM_v1_Init()` 启动时整段搬入 CCM。
  * 因为是链接段，链接器会把段内地址全部解析成 CCM 地址，函数之间的 `bl`
- * 相对分支天然正确——不像运行期 `XH_CCM_LoadCode()` 只适用于自包含函数。
+ * 相对分支天然正确——不像运行期 `XH_CCM_v1_LoadCode()` 只适用于自包含函数。
  *
  * 用法：`XH_CCM_CODE int FastAdd(int a, int b) { return a + b; }`
  * @note 加 `noinline` 防止被内联掉导致段为空。
@@ -75,15 +75,15 @@ void XH_CCM_Free(void *ptr);
 #endif
 
 /** @brief CCM 指令段的字节数（0 表示没有标记任何函数）。 */
-uint32_t XH_CCM_CodeSize(void);
+uint32_t XH_CCM_v1_CodeSize(void);
 
 /** @brief CCM 指令段的起始地址（0 表示链接脚本未提供该段）。 */
-void *XH_CCM_CodeBase(void);
+void *XH_CCM_v1_CodeBase(void);
 /** @brief 指针是否落在 CCM 地址域内。 */
-bool XH_CCM_IsCCM(const void *ptr);
+bool XH_CCM_v1_IsCCM(const void *ptr);
 
 /** @brief 读取统计。 */
-XH_Status XH_CCM_GetStats(XH_CCM_Stats *out);
+XH_Status XH_CCM_v1_GetStats(XH_CCM_Stats *out);
 
 /**
  * @brief 把 Flash 里的机器码搬到 CCM 并返回可直接调用的入口。
@@ -100,10 +100,10 @@ XH_Status XH_CCM_GetStats(XH_CCM_Stats *out);
  *       需要整段代码迁移时，改用链接脚本 `.xh_ccm_code` 段方案（见 README）。
  * @note 分配的 CCM 内存不会自动释放，重复加载同一函数会重复占用。
  */
-XH_Status XH_CCM_LoadCode(const void *flash_src, uint32_t size, void **ccm_code);
+XH_Status XH_CCM_v1_LoadCode(const void *flash_src, uint32_t size, void **ccm_code);
 
 /** @brief 版本字符串。 */
-const char *XH_CCM_Version(void);
+const char *XH_CCM_v1_Version(void);
 
 #ifdef __cplusplus
 } /* extern "C" */

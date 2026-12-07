@@ -35,14 +35,14 @@ typedef struct XH_CCM_Block {
 } XH_CCM_Block;
 
 /** 空闲块在 payload 起始处叠加的链表指针。 */
-typedef struct XH_CCM_FreeLinks {
+typedef struct XH_CCM_v1_FreeLinks {
   struct XH_CCM_Block *next;
   struct XH_CCM_Block *prev;
-} XH_CCM_FreeLinks;
+} XH_CCM_v1_FreeLinks;
 
 /* 头大小与最小载荷都不能硬编码：64 位主机上指针 8 字节，结构体头会因对齐变成 16 字节 */
 #define XH_TLSF_HEADER_SIZE ((uint32_t)sizeof(XH_CCM_Block))
-#define XH_TLSF_MIN_PAYLOAD ((uint32_t)sizeof(XH_CCM_FreeLinks))
+#define XH_TLSF_MIN_PAYLOAD ((uint32_t)sizeof(XH_CCM_v1_FreeLinks))
 #define XH_TLSF_MIN_BLOCK (XH_TLSF_HEADER_SIZE + XH_TLSF_MIN_PAYLOAD)
 
 static_assert((XH_TLSF_HEADER_SIZE % XH_TLSF_ALIGN_SIZE) == 0u,
@@ -124,9 +124,9 @@ static inline XH_CCM_Block *xh_block_from_payload(void *ptr)
   return (XH_CCM_Block *)((uint8_t *)ptr - XH_TLSF_HEADER_SIZE);
 }
 
-static inline XH_CCM_FreeLinks *xh_block_links(XH_CCM_Block *block)
+static inline XH_CCM_v1_FreeLinks *xh_block_links(XH_CCM_Block *block)
 {
-  return (XH_CCM_FreeLinks *)xh_block_payload(block);
+  return (XH_CCM_v1_FreeLinks *)xh_block_payload(block);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -161,7 +161,7 @@ static void xh_insert_free_block(XH_CCM_Tlsf *t, XH_CCM_Block *block)
   uint32_t fl = 0u;
   uint32_t sl = 0u;
   xh_mapping_insert(xh_block_size(block), &fl, &sl);
-  XH_CCM_FreeLinks *links = xh_block_links(block);
+  XH_CCM_v1_FreeLinks *links = xh_block_links(block);
   links->prev = NULL;
   links->next = t->free_lists[fl][sl];
   if (links->next != NULL) {
@@ -177,7 +177,7 @@ static void xh_remove_free_block(XH_CCM_Tlsf *t, XH_CCM_Block *block)
   uint32_t fl = 0u;
   uint32_t sl = 0u;
   xh_mapping_insert(xh_block_size(block), &fl, &sl);
-  XH_CCM_FreeLinks *links = xh_block_links(block);
+  XH_CCM_v1_FreeLinks *links = xh_block_links(block);
   if (links->prev != NULL) {
     xh_block_links(links->prev)->next = links->next;
   } else {

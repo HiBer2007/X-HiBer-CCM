@@ -3,7 +3,7 @@
  * @brief   X-HiBer-CCM 的 C++ 推荐接口。
  *
  * 两种使用方式：
- *   1) 运行期分配：XH_CCM_Init() 之后 XH_CCM_Alloc() / XH_CCM_Free()；
+ *   1) 运行期分配：XH_CCM_v1_Init() 之后 XH_CCM_v1_Alloc() / XH_CCM_v1_Free()；
  *   2) 编译期静态放置：XH_CCM_DEFINE(...) 把对象放进 .xh_ccm 段。
  *
  * 注意：CCM 段是 NOLOAD（启动时不搬运初值），放进来的对象必须是未初始化数据。
@@ -32,7 +32,7 @@
 class XH_CCM_Block {
  public:
   XH_CCM_Block() : ptr_(nullptr) {}
-  explicit XH_CCM_Block(uint32_t size) : ptr_(XH_CCM_Alloc(size)) {}
+  explicit XH_CCM_Block(uint32_t size) : ptr_(XH_CCM_v1_Alloc(size)) {}
   ~XH_CCM_Block() { Release(); }
 
   XH_CCM_Block(const XH_CCM_Block &) = delete;
@@ -42,13 +42,13 @@ class XH_CCM_Block {
 
   void *Allocate(uint32_t size) {
     Release();
-    ptr_ = XH_CCM_Alloc(size);
+    ptr_ = XH_CCM_v1_Alloc(size);
     return ptr_;
   }
 
   void Release() {
     if (ptr_ != nullptr) {
-      XH_CCM_Free(ptr_);
+      XH_CCM_v1_Free(ptr_);
       ptr_ = nullptr;
     }
   }
