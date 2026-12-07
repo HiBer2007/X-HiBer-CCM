@@ -1,5 +1,5 @@
 /**
- * @file    xh_ccm_c.h
+ * @file    xh_ccm.h
  * @brief   X-HiBer-CCM 的 C ABI 接口（C 程序直接可用）。
  *
  * CCM（Core-Coupled Memory，STM32F4 上为 0x10000000 起的 64 KB）：

@@ -36,7 +36,7 @@ target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE xhiber_ccm)
 ## 3. 运行期分配
 
 ```c
-#include "xh_ccm_c.h"
+#include "xh_ccm.h"
 
 static XH_CCM_Stats s_stats;
 
@@ -85,7 +85,7 @@ void App_Init(void)
 提供强符号覆盖 Base 的弱钩子：
 
 ```c
-#include "xh_ccm_c.h"
+#include "xh_ccm.h"
 
 void *XH_OS_AllocThreadStack(uint32_t size)
 {

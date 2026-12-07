@@ -11,7 +11,7 @@
 #ifndef XH_CCM_HPP
 #define XH_CCM_HPP
 
-#include "xh_ccm_c.h"
+#include "xh_ccm.h"
 
 /** @brief CCM 数据段名（链接脚本需提供同名输出段）。 */
 #define XH_CCM_SECTION_NAME ".xh_ccm"
