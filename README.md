@@ -7,10 +7,10 @@
 
 - **两种放置方式**
   - 编译期：链接脚本里划出 `.xh_ccm`（NOLOAD）段，对象直接落位，零开销；
-  - 运行期：`XH_CCM_Init()` 后 `XH_CCM_Alloc()` / `XH_CCM_Free()`，TLSF 分配器，分配/释放 O(1)，碎片可控。
+  - 运行期：`XH_CCM_v1_Init()` 后 `XH_CCM_v1_Alloc()` / `XH_CCM_v1_Free()`，TLSF 分配器，分配/释放 O(1)，碎片可控。
 - **多命名池**：按用途隔离（例如某张表、某类缓冲），互不挤占。
 - **统计可观测**：容量 / 已用 / 峰值 / 失败次数，便于上板压测。
-- **地址域自检**：`XH_CCM_IsCCM()` / `XH_CCM_BSP_IsCCM()` 供调用方做「这块内存能不能给 DMA 用」的断言。
+- **地址域自检**：`XH_CCM_v1_IsCCM()` / `XH_CCM_BSP_IsCCM()` 供调用方做「这块内存能不能给 DMA 用」的断言。
 - 只依赖 `X-HiBer-OS`（状态码、OS 抽象），不依赖任何通讯库。
 
 ## 快速开始
@@ -31,10 +31,10 @@ void App_Init(void)
       .pool_size = 0,
       .name = "app",
   };
-  XH_CCM_Init(&cfg);
+  XH_CCM_v1_Init(&cfg);
 }
 
-uint8_t *buf = XH_CCM_Alloc(512);
+uint8_t *buf = XH_CCM_v1_Alloc(512);
 ```
 
 ## 重要约束
@@ -53,7 +53,7 @@ CCM 挂在 CPU 总线上、零等待，把热点函数的机器码搬到 CCM 执
 ```c
 /* 运行期搬运：从 Flash 把函数体拷到 CCM，返回可直接调用的入口（Thumb 位已置） */
 void *fast_ptr = nullptr;
-if (XH_CCM_LoadCode((const void *)slow_fn, fn_bytes, &fast_ptr) == XH_STATUS_OK) {
+if (XH_CCM_v1_LoadCode((const void *)slow_fn, fn_bytes, &fast_ptr) == XH_STATUS_OK) {
   int (*fast_fn)(int, int) = (int (*)(int, int))fast_ptr;
   fast_fn(1, 2);   /* 从 CCM 取指执行 */
 }

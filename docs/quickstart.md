@@ -47,21 +47,21 @@ void App_Init(void)
       .pool_size = 0,        /* 整段 */
       .name = "main",
   };
-  if (XH_CCM_Init(&cfg) != XH_STATUS_OK) {
+  if (XH_CCM_v1_Init(&cfg) != XH_STATUS_OK) {
     /* 处理失败：通常是链接脚本没配好 */
   }
 }
 
 void App_Use(void)
 {
-  uint8_t *buf = (uint8_t *)XH_CCM_AllocAligned(256, 8);
+  uint8_t *buf = (uint8_t *)XH_CCM_v1_AllocAligned(256, 8);
   if (buf == nullptr) {
     /* 池已满 */
     return;
   }
-  XH_CCM_Free(buf);
+  XH_CCM_v1_Free(buf);
 
-  XH_CCM_GetStats(&s_stats);   /* 观察 used / peak / fail_count */
+  XH_CCM_v1_GetStats(&s_stats);   /* 观察 used / peak / fail_count */
 }
 ```
 
@@ -89,7 +89,7 @@ void App_Init(void)
 
 void *XH_OS_AllocThreadStack(uint32_t size)
 {
-  return XH_CCM_Alloc(size);   /* 返回 nullptr 时 RTOS 会退回堆分配 */
+  return XH_CCM_v1_Alloc(size);   /* 返回 nullptr 时 RTOS 会退回堆分配 */
 }
 ```
 
@@ -108,17 +108,17 @@ XH_OS_ThreadCfg cfg = {
 
 ```c
 XH_CCM_Stats st;
-XH_CCM_GetStats(&st);
+XH_CCM_v1_GetStats(&st);
 /* st.used / st.peak / st.free_bytes / st.fail_count */
 
-bool in_ccm = XH_CCM_IsCCM(ptr);   /* 其他库用它断言"DMA 缓冲不得入 CCM" */
+bool in_ccm = XH_CCM_v1_IsCCM(ptr);   /* 其他库用它断言"DMA 缓冲不得入 CCM" */
 ```
 
 ## 7. 常见问题
 
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |
-| `XH_CCM_Init` 返回 `XH_STATUS_INIT_ERR` | 链接脚本没有 `.xh_ccm` 段，或段大小为 0 | 按第 2 节补段落 |
+| `XH_CCM_v1_Init` 返回 `XH_STATUS_INIT_ERR` | 链接脚本没有 `.xh_ccm` 段，或段大小为 0 | 按第 2 节补段落 |
 | 分配成功但数据异常 | 段被写成 `AT> FLASH`（会搬运初值）| 改成 `(NOLOAD)` |
 | DMA 收发数据全错 | DMA 缓冲落在了 CCM | 把 DMA 缓冲移到主 RAM（`.bss`/静态数组） |
-| `Alloc` 全返回 `nullptr` | 池未初始化，或池已被占满 | 先 `XH_CCM_Init`，再看 `fail_count` |
+| `Alloc` 全返回 `nullptr` | 池未初始化，或池已被占满 | 先 `XH_CCM_v1_Init`，再看 `fail_count` |
