@@ -62,6 +62,8 @@ class XH_CCM_Block {
 
 namespace XH {
 namespace CCM {
+/** @brief 当前默认 API 版本；将来加 v2 时把 inline 从 v1 换成 v2 即可切换默认版本。 */
+inline namespace v1 {
 
 /** @brief CCM 分配器（权威接口；C 函数 XH_CCM_* 是它的浅封装）。 */
 class Pool {
@@ -87,6 +89,7 @@ class Pool {
   static const char *Version();
 };
 
+}  // namespace v1
 }  // namespace CCM
 }  // namespace XH
 #endif /* XH_CCM_HPP */
