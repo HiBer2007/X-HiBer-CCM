@@ -82,6 +82,13 @@ void *XH_CCM_v1_CodeBase(void);
 /** @brief 指针是否落在 CCM 地址域内。 */
 bool XH_CCM_v1_IsCCM(const void *ptr);
 
+/**
+ * @brief 命名静态块（XH_CCM_DEFINE / XH_CCM_DEFINE_BYTES）实际占用的字节数。
+ *        链接片段导出 _sxh_ccm/_exh_ccm；未使用片段的工程返回 0。
+ *        这就是 CCM 的真实链接期占用——与运行期池统计相加即为总占用。
+ */
+uint32_t XH_CCM_v1_StaticUsed(void);
+
 /** @brief 读取统计。 */
 XH_Status XH_CCM_v1_GetStats(XH_CCM_Stats *out);
 

@@ -17,6 +17,22 @@ extern uint8_t _sxh_ccm_pool[] __attribute__((weak));
 extern uint8_t _exh_ccm_pool[] __attribute__((weak));
 }
 
+/**
+ * @brief 弱默认搬运实现（逐字节）。HAL1 工程会编入 xh_ccm_init.s 的强符号
+ *        （按 4 字节搬运、无 libc 依赖），此处仅兜底 host 测试等场景。
+ */
+__attribute__((weak)) void XH_CCM_BSP_CopyCodeSection(void *dst, const void *src, uint32_t len)
+{
+  if ((dst == nullptr) || (src == nullptr)) {
+    return;
+  }
+  auto *d = static_cast<uint8_t *>(dst);
+  const auto *s = static_cast<const uint8_t *>(src);
+  for (uint32_t i = 0u; i < len; ++i) {
+    d[i] = s[i];
+  }
+}
+
 namespace {
 
 /** @brief 芯片默认 CCM 区间（链接脚本未提供符号时的回退）。 */

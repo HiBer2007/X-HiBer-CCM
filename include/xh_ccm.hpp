@@ -13,18 +13,31 @@
 
 #include "xh_ccm.h"
 
-/** @brief CCM 数据段名（链接脚本需提供同名输出段）。 */
+/** @brief CCM 命名静态块段前缀（链接片段按 .xh_ccm.obj.* 逐块收集）。 */
 #define XH_CCM_SECTION_NAME ".xh_ccm"
 
 /**
- * @brief 在 CCM 中静态定义一个对象。
+ * @brief 在 CCM 中静态定义一个命名对象（每块独占一个输入段）。
  * @param type 类型
- * @param name 变量名
+ * @param name 变量名（进段名，map/调试器里块块有名、尺寸精确）
  *
  * 例：XH_CCM_DEFINE(XH_Base_ByteRing, g_can_rx_ring);
+ * @note CCM 段是 NOLOAD（启动不搬运初值），对象必须是未初始化数据。
+ * @note 段被链接片段 KEEP，--gc-sections 不会误删。
  */
 #define XH_CCM_DEFINE(type, name) \
-  static XH_SECTION(XH_CCM_SECTION_NAME) XH_ALIGNAS(8) type name
+  static XH_SECTION(".xh_ccm.obj." #name) XH_ALIGNAS(8) __attribute__((used)) type name
+
+/**
+ * @brief 在 CCM 中静态定义一个命名字节数组。
+ * @param name 变量名（同上进段名）
+ * @param size 字节数
+ *
+ * 例：XH_CCM_DEFINE_BYTES(g_filter_state, 4096);
+ */
+#define XH_CCM_DEFINE_BYTES(name, size) \
+  static XH_SECTION(".xh_ccm.obj." #name) XH_ALIGNAS(8) __attribute__((used)) \
+      uint8_t name[(size)]
 
 /**
  * @brief CCM 对象的作用域生命周期助手（M1 起实现）。
@@ -78,6 +91,9 @@ class Pool {
 
   static bool IsCCM(const void *ptr);
   static XH_Status Stats(XH_CCM_Stats *out);
+
+  /** @brief 命名静态块的链接期实际占用（字节；无链接片段的工程为 0）。 */
+  static uint32_t StaticUsed();
 
   /** @brief 把 Flash 里的机器码搬到 CCM，返回可直接调用的入口。 */
   static XH_Status LoadCode(const void *flash_src, uint32_t size, void **ccm_code);

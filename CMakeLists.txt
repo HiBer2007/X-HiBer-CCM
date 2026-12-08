@@ -9,7 +9,7 @@
 # -----------------------------------------------------------------------------
 cmake_minimum_required(VERSION 3.20)
 
-project(X-HiBer-CCM VERSION 0.1.0 LANGUAGES C CXX)
+project(X-HiBer-CCM VERSION 0.1.0 LANGUAGES C CXX ASM)
 
 set(XH_CCM_LIB_TYPE "STATIC" CACHE STRING "xhiber_ccm library type: STATIC or OBJECT")
 set_property(CACHE XH_CCM_LIB_TYPE PROPERTY STRINGS STATIC OBJECT)
@@ -45,8 +45,16 @@ target_include_directories(xhiber_ccm PRIVATE
 target_link_libraries(xhiber_ccm PUBLIC xhiber_os)
 # 若宿主工程提供 stm32cubemx 接口目标（STM32CubeMX 生成的工程），
 # 自动继承其包含路径与编译宏（FreeRTOS / CMSIS / HAL 头文件）。
+# 同时编入启动级 ASM 助手（CCM 指令段搬运，无 libc 依赖）。
 if(TARGET stm32cubemx)
     target_link_libraries(xhiber_ccm PRIVATE stm32cubemx)
+    if(XH_HAL_VERSION STREQUAL "1")
+        target_sources(xhiber_ccm PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/bsp/hal1/xh_ccm_init.s
+        )
+    endif()
+    message(STATUS "X-HiBer-CCM: MCU 工程 —— 链接片段见 ld/xh_ccm.ld"
+                   "（工程 .ld 内 INCLUDE，链接加 -L${CMAKE_CURRENT_SOURCE_DIR}/ld）")
 endif()
 
 set_target_properties(xhiber_ccm PROPERTIES

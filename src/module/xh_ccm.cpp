@@ -93,11 +93,15 @@ extern "C" {
 extern uint32_t _sxh_ccm_code[] __attribute__((weak));
 extern uint32_t _exh_ccm_code[] __attribute__((weak));
 extern uint32_t _sixh_ccm_code[] __attribute__((weak));
+/* 命名静态块边界（ld/xh_ccm.ld 导出） */
+extern uint8_t _sxh_ccm[] __attribute__((weak));
+extern uint8_t _exh_ccm[] __attribute__((weak));
 }
 
 namespace {
 
-/** 把 .xh_ccm_code 段从 Flash 搬到 CCM，并保证搬运完成后才可能取指。 */
+/** 把 .xh_ccm_code 段从 Flash 搬到 CCM，并保证搬运完成后才可能取指。
+ *  搬运本体是 ASM（xh_ccm_init.s，无 libc 依赖）；未编入时走弱默认 C 版本。 */
 void LoadCodeSection(void)
 {
   if ((_sxh_ccm_code == nullptr) || (_exh_ccm_code == nullptr) || (_sixh_ccm_code == nullptr)) {
@@ -108,12 +112,22 @@ void LoadCodeSection(void)
   if (size == 0u) {
     return;
   }
-  std::memcpy(_sxh_ccm_code, _sixh_ccm_code, size);
+  XH_CCM_BSP_CopyCodeSection(_sxh_ccm_code, _sixh_ccm_code, size);
   __asm volatile ("dsb 0xF" ::: "memory");
   __asm volatile ("isb 0xF" ::: "memory");
 }
 
 }  // namespace
+
+uint32_t CcmStaticUsed(void)
+{
+  if ((_sxh_ccm == nullptr) || (_exh_ccm == nullptr)) {
+    return 0u;
+  }
+  const uintptr_t used = reinterpret_cast<uintptr_t>(_exh_ccm) -
+                         reinterpret_cast<uintptr_t>(_sxh_ccm);
+  return static_cast<uint32_t>(used);
+}
 
 uint32_t CcmCodeSize(void)
 {
@@ -289,6 +303,7 @@ void Pool::Free(void *ptr) { CcmFree(ptr); }
 
 bool Pool::IsCCM(const void *ptr) { return CcmIsCCM(ptr); }
 XH_Status Pool::Stats(XH_CCM_Stats *out) { return CcmGetStats(out); }
+uint32_t Pool::StaticUsed() { return CcmStaticUsed(); }
 
 XH_Status Pool::LoadCode(const void *flash_src, uint32_t size, void **ccm_code) {
   return CcmLoadCode(flash_src, size, ccm_code);
@@ -314,6 +329,7 @@ void *XH_CCM_v1_AllocAligned(uint32_t size, uint32_t align) {
 }
 void XH_CCM_v1_Free(void *ptr) { XH::CCM::Pool::Free(ptr); }
 bool XH_CCM_v1_IsCCM(const void *ptr) { return XH::CCM::Pool::IsCCM(ptr); }
+uint32_t XH_CCM_v1_StaticUsed(void) { return XH::CCM::Pool::StaticUsed(); }
 XH_Status XH_CCM_v1_GetStats(XH_CCM_Stats *out) { return XH::CCM::Pool::Stats(out); }
 XH_Status XH_CCM_v1_LoadCode(const void *flash_src, uint32_t size, void **ccm_code) {
   return XH::CCM::Pool::LoadCode(flash_src, size, ccm_code);
