@@ -1,43 +1,50 @@
-/*
- * xh_ccm_stm32f4.ldi —— 链接脚本片段（STM32F4，CCMRAM 64 KB @ 0x10000000）
+/* =============================================================================
+ * xh_ccm_stm32f4.ldi —— X-HiBer-CCM 链接片段（STM32F4，CCMRAM 64 KB @ 0x10000000）
  *
- * 用法：把本文件的 SECTIONS 片段粘贴到工程链接脚本的 SECTIONS 块内。
- * 前提：MEMORY 中已存在 CCMRAM 区域（CubeMX 生成脚本默认有）：
- *     CCMRAM (xrw) : ORIGIN = 0x10000000, LENGTH = 64K
+ * 用法（推荐 INCLUDE，别粘贴——保持本仓库单一事实源）：
+ *     工程链接脚本 SECTIONS 块内加：  INCLUDE "xh_ccm_stm32f4.ldi"
+ *     CMake 加搜索路径：              target_link_options(app PRIVATE
+ *                                         -L${X-HiBer-CCM 仓库}/ld)
+ *     前提：MEMORY 中已有 CCMRAM 区（CubeMX 默认有）。
  *
- * 三段的分工（按顺序占用 CCM）：
- *   .xh_ccm      —— 静态对象（XH_CCM_DEFINE 定义的变量），NOLOAD
- *   .xh_ccm_code —— 用 XH_CCM_CODE 标记的函数：VMA 在 CCM、LMA 在 Flash，
- *                   启动时由 XH_CCM_Init() 整段搬到 CCM 执行（零等待取指）。
- *                   用链接段而不是运行期拷贝，是为了让链接器把段内所有地址
- *                   解析成 CCM 地址，`bl` 相对分支天然正确。
- *   .xh_ccm_pool —— 剩余 CCM，整块交给运行期分配器，NOLOAD
- */
+ * 三层的分工（按顺序占用 CCM，占用按实际用量计算）：
+ *   .xh_ccm      —— 命名静态块（XH_CCM_DEFINE / XH_CCM_DEFINE_BYTES）：
+ *                   每块独占一个输入段 .xh_ccm.obj.<名字>，KEEP + 按名排序，
+ *                   map 与调试器里块块有名、尺寸精确，--gc-sections 不误删；
+ *   .xh_ccm_code —— XH_CCM_CODE 标记的函数：VMA 在 CCM、LMA 在 Flash，
+ *                   启动时由 XH_CCM_Init() 整段搬到 CCM 执行（链接段方案让
+ *                   段内地址全部解析成 CCM 地址，bl 相对分支天然正确）；
+ *   运行期池     —— 只导出 _sxh_ccm_pool/_exh_ccm_pool 两个边界符号，
+ *                   **不填充成 64K 大段**：map 只显示真实占用的静态块，
+ *                   池内用量由分配器统计（XH_CCM_v1_GetStats）给出。
+ *                 （STM32F4 的 CCM 不可取指，XH_CCM_CODE 默认退化为空标记；
+ *                   可执行 CCM/ITCM 的系列改 XH_CCM_CODE_EXEC=1。）
+ * ========================================================================== */
+
+  /* ---- 命名静态块：每块一个段，名字/尺寸进 map 与调试符号表 ---- */
   .xh_ccm (NOLOAD) :
   {
     . = ALIGN(8);
     _sxh_ccm = .;
-    *(.xh_ccm)
-    *(.xh_ccm*)
+    KEEP(*(SORT_BY_NAME(.xh_ccm.obj.*)))
+    /* 兼容旧式整段放置（无名，不推荐） */
+    KEEP(*(.xh_ccm))
     . = ALIGN(8);
     _exh_ccm = .;
   } >CCMRAM
 
+  /* ---- CCM 指令段（Flash 存镜像，启动时整段搬入） ---- */
   .xh_ccm_code :
   {
     . = ALIGN(4);
     _sxh_ccm_code = .;
-    *(.xh_ccm_code)
-    *(.xh_ccm_code*)
+    KEEP(*(.xh_ccm_code))
+    KEEP(*(.xh_ccm_code*))
     . = ALIGN(4);
     _exh_ccm_code = .;
   } >CCMRAM AT> FLASH
   _sixh_ccm_code = LOADADDR(.xh_ccm_code);
 
-  .xh_ccm_pool (NOLOAD) :
-  {
-    . = ALIGN(8);
-    _sxh_ccm_pool = .;
-    . = ORIGIN(CCMRAM) + LENGTH(CCMRAM);
-    _exh_ccm_pool = .;
-  } >CCMRAM
+  /* ---- 运行期池：只给边界符号，不占段（占用率按实际算） ---- */
+  _sxh_ccm_pool = _exh_ccm;
+  _exh_ccm_pool = ORIGIN(CCMRAM) + LENGTH(CCMRAM);

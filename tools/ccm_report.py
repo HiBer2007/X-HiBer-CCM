@@ -36,31 +36,37 @@ def parse_region(lines, region_name):
 
 
 def parse_static_blocks(lines):
-    """收集 .xh_ccm.obj.* 输入段：段名（含块名）、字节数、地址。"""
+    """收集 .xh_ccm.obj.* 输入段。
+
+    GNU ld 的 map 格式：段名单独一行（可能很长被折行），下一行是
+    '0x地址  0x大小  目标文件'。按两行配对解析。
+    """
     blocks = []
-    in_ccm = False
-    for line in lines:
-        m = re.match(r"^\s*\.xh_ccm\s", line)
+    i = 0
+    n = len(lines)
+    while i < n:
+        m = re.match(r"^\s*(\S*\.xh_ccm\.obj\.\S+)$", lines[i])
         if m:
-            in_ccm = True
-            continue
-        m = re.match(r"^\s*(\S+\.xh_ccm\.obj\.\S+)\s+(0x[0-9a-f]+)\s+(0x[0-9a-f]+)\s", line)
-        if m and in_ccm:
-            name = m.group(1)
-            blocks.append((name, int(m.group(2), 0), int(m.group(3), 0)))
-            continue
-        if in_ccm and re.match(r"^\s*\.\S", line) and not line.strip().startswith("."):
-            # 离开 .xh_ccm 输出段（下一个输出段开始）
-            pass
-        if in_ccm and re.match(r"^\s*\}?\s*>?\s*CCMRAM", line):
-            in_ccm = False
+            # 段名可能被折行（很长的路径），向后找地址行
+            j = i + 1
+            while j < n:
+                mm = re.match(r"^\s*(0x[0-9a-fA-F]+)\s+(0x[0-9a-fA-F]+)\s", lines[j])
+                if mm:
+                    blocks.append((m.group(1), int(mm.group(1), 0), int(mm.group(2), 0)))
+                    i = j
+                    break
+                if re.match(r"^\s*\S", lines[j]) and not lines[j].startswith(" " * 16):
+                    break  # 不是地址行，放弃这一段
+                j += 1
+        i += 1
     return blocks
 
 
 def parse_symbol(lines, symbol):
-    """取链接符号的地址（形如 '0x0000000010000040        _sxh_ccm'）。"""
+    """取链接符号地址。行格式：'  0x10000000   _sxh_ccm = .'"""
+    pat = re.compile(rf"^\s*(0x[0-9a-fA-F]+)\s+{symbol}\b")
     for line in lines:
-        m = re.match(rf"^\s*(0x[0-9a-fA-F]+)\s+{symbol}\s*$", line)
+        m = pat.match(line)
         if m:
             return int(m.group(1), 0)
     return None

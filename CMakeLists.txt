@@ -53,7 +53,7 @@ if(TARGET stm32cubemx)
             ${CMAKE_CURRENT_SOURCE_DIR}/src/bsp/hal1/xh_ccm_init.s
         )
     endif()
-    message(STATUS "X-HiBer-CCM: MCU 工程 —— 链接片段见 ld/xh_ccm.ld"
+    message(STATUS "X-HiBer-CCM: MCU 工程 —— 链接片段见 ld/xh_ccm_stm32f4.ldi"
                    "（工程 .ld 内 INCLUDE，链接加 -L${CMAKE_CURRENT_SOURCE_DIR}/ld）")
 endif()
 
