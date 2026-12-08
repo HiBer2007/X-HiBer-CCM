@@ -68,6 +68,30 @@ void *XH_CCM_v1_AllocAlignedTagged(uint32_t size, uint32_t align, const char *ta
 void XH_CCM_v1_Free(void *ptr);
 
 /**
+ * @brief 分配，满池显式报错而不是只给空指针。
+ * @return XH_STATUS_OK 成功（*out 有效）；XH_STATUS_NO_MEM 池满（并触发
+ *         OnPoolExhausted 钩子）；其余为参数/状态错误。
+ */
+XH_Status XH_CCM_v1_TryAlloc(uint32_t size, void **out);
+
+/** @brief 同 TryAlloc，并登记占用者名。 */
+XH_Status XH_CCM_v1_TryAllocTagged(uint32_t size, const char *tag, void **out);
+
+/**
+ * @brief 当前利用率（0..100，used/capacity 向下取整）。
+ *        与 GetStats 的 used/capacity 字段配套：字节粒度看统计，
+ *        百分比粒度用它做监控与告警阈值。
+ */
+XH_Status XH_CCM_v1_Usage(uint32_t *percent_out);
+
+/**
+ * @brief 池耗尽钩子（弱符号，应用可覆盖做日志/告警/降级）。
+ *        任何分配路径发现池满时调用，参数为本次请求的大小与占用者名。
+ *        默认实现为空操作；在中断与线程上下文都可能被调，务必短小。
+ */
+void XH_CCM_v1_OnPoolExhausted(uint32_t size, const char *tag);
+
+/**
  * @brief 把函数放进 CCM 指令段（`.xh_ccm_code`）。
  *
  * 该段的 VMA 在 CCM、LMA 在 Flash，`XH_CCM_v1_Init()` 启动时整段搬入 CCM。

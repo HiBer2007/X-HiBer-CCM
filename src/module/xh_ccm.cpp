@@ -19,6 +19,8 @@ static void *CcmAllocTagged(uint32_t size, const char *tag);
 static void *CcmAllocAligned(uint32_t size, uint32_t align);
 static void *CcmAllocAlignedTagged(uint32_t size, uint32_t align, const char *tag);
 static void CcmFree(void *ptr);
+static XH_Status CcmTryAlloc(uint32_t size, const char *tag, void **out);
+static XH_Status CcmUsage(uint32_t *percent_out);
 static XH_Status CcmInit(const XH_CCM_Config *cfg);
 static XH_Status CcmStart(void);
 static bool CcmIsCCM(const void *ptr);
@@ -214,6 +216,7 @@ void *CcmAllocWithRecord(uint32_t size, const char *tag)
   const uint32_t total = size + sizeof(TagRecord);
   void *raw = XH_CCM_TlsfAlloc(s_pool.tlsf, total);
   if (raw == nullptr) {
+    XH_CCM_v1_OnPoolExhausted(size, tag); /* 满池钩子：日志/告警/降级由应用定 */
     return nullptr;
   }
   auto *rec = static_cast<TagRecord *>(raw);
@@ -232,6 +235,9 @@ void *CcmAlloc(uint32_t size)
   const uint32_t token = XH_OS_v1_CriticalEnter();
   void *ptr = (s_pool.tagged) ? CcmAllocWithRecord(size, nullptr)
                               : XH_CCM_TlsfAlloc(s_pool.tlsf, size);
+  if ((ptr == nullptr) && !s_pool.tagged) {
+    XH_CCM_v1_OnPoolExhausted(size, nullptr);
+  }
   XH_OS_v1_CriticalExit(token);
   return ptr;
 }
@@ -245,6 +251,9 @@ void *CcmAllocTagged(uint32_t size, const char *tag)
   /* 未开 tagged 模式时退化为普通分配（名字丢弃，Walk 时 tag 为空） */
   void *ptr = (s_pool.tagged) ? CcmAllocWithRecord(size, tag)
                               : XH_CCM_TlsfAlloc(s_pool.tlsf, size);
+  if ((ptr == nullptr) && !s_pool.tagged) {
+    XH_CCM_v1_OnPoolExhausted(size, tag);
+  }
   XH_OS_v1_CriticalExit(token);
   return ptr;
 }
@@ -270,6 +279,7 @@ void *CcmAllocAlignedTagged(uint32_t size, uint32_t align, const char *tag)
   const uint32_t token = XH_OS_v1_CriticalEnter();
   void *raw = XH_CCM_TlsfAlloc(s_pool.tlsf, size + align + rec);
   if (raw == nullptr) {
+    XH_CCM_v1_OnPoolExhausted(size, tag);
     XH_OS_v1_CriticalExit(token);
     return nullptr;
   }
@@ -368,8 +378,49 @@ XH_Status CcmGetStats(XH_CCM_Stats *out)
   return XH_STATUS_OK;
 }
 
-struct CcmWalkTramp {
-  XH_CCM_WalkFn fn;
+/** 满池显式报错的分配入口。 */
+XH_Status CcmTryAlloc(uint32_t size, const char *tag, void **out)
+{
+  if (out == nullptr) {
+    return XH_STATUS_PTR_NULL;
+  }
+  *out = nullptr;
+  if (!s_pool.initialized) {
+    return XH_STATUS_STATE_ERR;
+  }
+  if (size == 0u) {
+    return XH_STATUS_ARG_ERR;
+  }
+  void *p = (tag != nullptr) ? CcmAllocTagged(size, tag) : CcmAlloc(size);
+  if (p == nullptr) {
+    return XH_STATUS_NO_MEM; /* 池满（钩子已触发；fail_count 由 TLSF 统计） */
+  }
+  *out = p;
+  return XH_STATUS_OK;
+}
+
+/** 当前利用率（0..100，向下取整）。 */
+XH_Status CcmUsage(uint32_t *percent_out)
+{
+  if (percent_out == nullptr) {
+    return XH_STATUS_PTR_NULL;
+  }
+  if (!s_pool.initialized) {
+    return XH_STATUS_STATE_ERR;
+  }
+  XH_CCM_Stats st = {};
+  if (CcmGetStats(&st) != XH_STATUS_OK) {
+    return XH_STATUS_STATE_ERR;
+  }
+  if (st.capacity == 0u) {
+    *percent_out = 0u;
+    return XH_STATUS_OK;
+  }
+  *percent_out = (st.used * 100u) / st.capacity;
+  return XH_STATUS_OK;
+}
+
+struct CcmWalkTramp {  XH_CCM_WalkFn fn;
   void *ctx;
   bool tagged;
 };
@@ -428,6 +479,13 @@ void *Pool::AllocAlignedTagged(uint32_t size, uint32_t align, const char *tag)
 }
 void Pool::Free(void *ptr) { CcmFree(ptr); }
 
+XH_Status Pool::TryAlloc(uint32_t size, void **out) { return CcmTryAlloc(size, nullptr, out); }
+XH_Status Pool::TryAllocTagged(uint32_t size, const char *tag, void **out)
+{
+  return CcmTryAlloc(size, tag, out);
+}
+XH_Status Pool::Usage(uint32_t *percent_out) { return CcmUsage(percent_out); }
+
 bool Pool::IsCCM(const void *ptr) { return CcmIsCCM(ptr); }
 XH_Status Pool::Stats(XH_CCM_Stats *out) { return CcmGetStats(out); }
 uint32_t Pool::StaticUsed() { return CcmStaticUsed(); }
@@ -462,6 +520,18 @@ void *XH_CCM_v1_AllocAlignedTagged(uint32_t size, uint32_t align, const char *ta
   return XH::CCM::Pool::AllocAlignedTagged(size, align, tag);
 }
 void XH_CCM_v1_Free(void *ptr) { XH::CCM::Pool::Free(ptr); }
+XH_Status XH_CCM_v1_TryAlloc(uint32_t size, void **out) { return XH::CCM::Pool::TryAlloc(size, out); }
+XH_Status XH_CCM_v1_TryAllocTagged(uint32_t size, const char *tag, void **out) {
+  return XH::CCM::Pool::TryAllocTagged(size, tag, out);
+}
+XH_Status XH_CCM_v1_Usage(uint32_t *percent_out) { return XH::CCM::Pool::Usage(percent_out); }
+
+/** 池耗尽弱钩子：默认空操作，应用覆盖它做日志/告警/降级。 */
+__attribute__((weak)) void XH_CCM_v1_OnPoolExhausted(uint32_t size, const char *tag)
+{
+  (void)size;
+  (void)tag;
+}
 bool XH_CCM_v1_IsCCM(const void *ptr) { return XH::CCM::Pool::IsCCM(ptr); }
 uint32_t XH_CCM_v1_StaticUsed(void) { return XH::CCM::Pool::StaticUsed(); }
 XH_Status XH_CCM_v1_GetStats(XH_CCM_Stats *out) { return XH::CCM::Pool::Stats(out); }

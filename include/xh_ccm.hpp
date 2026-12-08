@@ -92,6 +92,13 @@ class Pool {
   static void *AllocAlignedTagged(uint32_t size, uint32_t align, const char *tag);
   static void Free(void *ptr);
 
+  /** @brief 满池显式报错的分配（NO_MEM 而不是只给空指针）。 */
+  static XH_Status TryAlloc(uint32_t size, void **out);
+  static XH_Status TryAllocTagged(uint32_t size, const char *tag, void **out);
+
+  /** @brief 当前利用率（0..100，used/capacity 向下取整）。 */
+  static XH_Status Usage(uint32_t *percent_out);
+
   static bool IsCCM(const void *ptr);
   static XH_Status Stats(XH_CCM_Stats *out);
 
