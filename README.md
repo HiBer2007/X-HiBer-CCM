@@ -196,6 +196,25 @@ void App_Init(void)
 | --- | --- |
 | [docs/quickstart.md](docs/quickstart.md) | 引入 → 链接脚本 → 静态放置 / 运行期分配 → 统计，精简流程 |
 
+## 性能与资源开销
+
+以下数值在 STM32F407 @168 MHz、`-Os` 优化、DWT 周期计数（`XH_OS_v1_CycleCount`）、每项 512 轮取 min/avg 的条件下测得；链接期占用取自真实固件 Release 映像的逐库统计。
+
+| 操作 | 最小 | 平均 | 折算 |
+| --- | --- | --- | --- |
+| `Alloc(16) + Free` | 785 周期 | 814 | ≈4.7 µs |
+| `Alloc(128) + Free` | 785 | 822 | ≈4.7 µs |
+| `AllocAligned(256, 32) + Free` | 746 | 785 | ≈4.4 µs |
+| `Alloc(4096) + Free` | 785 | 786 | ≈4.7 µs |
+| `IsCCM` | 50 | 50 | ≈0.30 µs |
+| `GetStats` | 136 | 136 | ≈0.81 µs |
+
+- 分配器为 TLSF，O(1) 复杂度——分配成本与请求大小基本无关（16 B 到 4 KB 实测一致）。
+- 上表为分配+释放成对操作在活池上测得，池水位净变化为 0。Debug(-O0) 构建下同一操作约 3.5 k 周期。
+- 资源：分配器实例簿记 1152 B（32 位平台，含于库的静态占用）；块簿记头计入 `Stats.used`。
+- 库本体链接占用（`-Os`，实测固件映像）：FLASH 1714 B / SRAM 1412 B。
+- CCM 池本体由应用提供，池容量即 `Stats.capacity`（示例固件整机 CCM 峰值 11.3 KB / 64 KB）。
+
 ## 版本
 
 `0.1.0`（`XH_CCM_v1_Version()` / `XH::CCM::Pool::Version()`）。
