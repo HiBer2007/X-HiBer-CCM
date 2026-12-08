@@ -22,6 +22,13 @@ typedef struct XH_CCM_Config {
   void *pool_mem;      /**< 内存池起点；nullptr 表示使用链接脚本导出的 CCM 段 */
   uint32_t pool_size;  /**< 池大小；0 表示使用整个可用段 */
   const char *name;    /**< 池名（统计/日志用），可为 nullptr */
+  /**
+   * @brief 运行期块带占用者记录头（默认开启）。
+   *        每块前置 16B 记录（magic + 占用者名 + 请求大小），XH_CCM_v1_Walk
+   *        据此枚举占用者；Free 校验 magic，误释放/越界写头会被拒绝。
+   *        置 false 换零开销（Walk 仍可用，但 tag 为空）。
+   */
+  bool tagged;
 } XH_CCM_Config;
 
 /** @brief 分配统计。 */
@@ -44,8 +51,18 @@ XH_Status XH_CCM_v1_Start(void);
 /** @brief 分配 size 字节（首次适应/TLSF，O(1)）。 */
 void *XH_CCM_v1_Alloc(uint32_t size);
 
+/**
+ * @brief 分配并登记占用者名（tagged 池模式）。
+ *        tag 必须是持久字符串（推荐字符串字面量）；只存指针不拷贝。
+ *        XH_CCM_v1_Walk / 调试器据此看到"这块是谁的"。
+ */
+void *XH_CCM_v1_AllocTagged(uint32_t size, const char *tag);
+
 /** @brief 分配并对齐到 align 字节（align 必须是 2 的幂）。 */
 void *XH_CCM_v1_AllocAligned(uint32_t size, uint32_t align);
+
+/** @brief 对齐分配 + 登记占用者名。 */
+void *XH_CCM_v1_AllocAlignedTagged(uint32_t size, uint32_t align, const char *tag);
 
 /** @brief 释放。ptr 为 nullptr 时为空操作。 */
 void XH_CCM_v1_Free(void *ptr);
@@ -88,6 +105,22 @@ bool XH_CCM_v1_IsCCM(const void *ptr);
  *        这就是 CCM 的真实链接期占用——与运行期池统计相加即为总占用。
  */
 uint32_t XH_CCM_v1_StaticUsed(void);
+
+/** @brief 一个运行期占用块的描述（XH_CCM_v1_Walk 枚举出）。 */
+typedef struct XH_CCM_BlockInfo {
+  void *ptr;          /**< 用户指针 */
+  uint32_t size;      /**< 用户请求的字节数（不含记录头） */
+  const char *tag;    /**< 占用者名；未命名分配为 nullptr */
+} XH_CCM_BlockInfo;
+
+/** @brief 占用枚举回调；返回后 info 失效。 */
+typedef void (*XH_CCM_WalkFn)(void *ctx, const XH_CCM_BlockInfo *info);
+
+/**
+ * @brief 枚举池内所有**当前存活**的运行期分配块（物理顺序）。
+ *        O(n)，临界区内执行，回调务必短。
+ */
+XH_Status XH_CCM_v1_Walk(XH_CCM_WalkFn fn, void *ctx);
 
 /** @brief 读取统计。 */
 XH_Status XH_CCM_v1_GetStats(XH_CCM_Stats *out);

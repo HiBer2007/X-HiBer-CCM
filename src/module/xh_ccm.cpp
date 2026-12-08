@@ -15,7 +15,9 @@
 
 /* 内部实现原型：C 兼容层（XH_CCM_*）只做转调，真正逻辑在下面的 Ccm* 函数里 */
 static void *CcmAlloc(uint32_t size);
+static void *CcmAllocTagged(uint32_t size, const char *tag);
 static void *CcmAllocAligned(uint32_t size, uint32_t align);
+static void *CcmAllocAlignedTagged(uint32_t size, uint32_t align, const char *tag);
 static void CcmFree(void *ptr);
 static XH_Status CcmInit(const XH_CCM_Config *cfg);
 static XH_Status CcmStart(void);
@@ -24,6 +26,8 @@ static XH_Status CcmGetStats(XH_CCM_Stats *out);
 static XH_Status CcmLoadCode(const void *flash_src, uint32_t size, void **ccm_code);
 static uint32_t CcmCodeSize(void);
 static void *CcmCodeBase(void);
+static uint32_t CcmStaticUsed(void);
+static XH_Status CcmWalk(XH_CCM_WalkFn fn, void *ctx);
 static const char *CcmVersion(void);
 
 namespace {
@@ -35,6 +39,7 @@ struct XH_CCM_PoolState {
   void *region_start;
   uint32_t region_size;
   bool initialized;
+  bool tagged; /* 运行期块带占用者记录头（见 TagRecord） */
   char name[16];
 
   /* 对齐分配的"对齐指针 -> 原始块指针"映射（最多 8 条，够用且零动态分配） */
@@ -45,6 +50,20 @@ struct XH_CCM_PoolState {
 };
 
 XH_CCM_PoolState s_pool;
+
+/**
+ * 运行期占用者记录头（tagged 池）：每块分配前置一份，Walk 时枚举出
+ * 占用者名与真实请求大小。tag 只存指针（字符串字面量），不拷贝字符串。
+ * 结构按 8 字节对齐：32 位 16 B / 64 位 24 B，用户指针保持 8 对齐。
+ */
+struct TagRecord {
+  uint32_t magic;
+  const char *tag;
+  uint32_t user_size;
+  uint32_t pad;
+};
+static_assert((sizeof(TagRecord) % 8u) == 0u, "tag record must keep 8-byte alignment");
+constexpr uint32_t kTagMagic = 0x5A3CC1A5u;
 
 void CopyName(char *dst, uint32_t cap, const char *src)
 {
@@ -70,7 +89,7 @@ XH_Status CcmLoadCode(const void *flash_src, uint32_t size, void **ccm_code)
   *ccm_code = nullptr;
   /* 32 字节对齐：F4 的 Flash 取指按 128 位（16 字节）预取，
      CCM 虽无等待态，按 32 字节对齐可保证一次装载不被拆到两个总线周期。 */
-  void *dst = CcmAllocAligned(size, 32u);
+  void *dst = CcmAllocAlignedTagged(size, 32u, "ccm.code");
   if (dst == nullptr) {
     return XH_STATUS_NO_MEM;
   }
@@ -172,6 +191,8 @@ XH_Status CcmInit(const XH_CCM_Config *cfg)
   s_pool.region_start = region;
   s_pool.region_size = region_size;
   s_pool.initialized = true;
+  /* 占用者记录头默认开启（观测优先，每块 16 B 开销）；显式置 false 关掉换零开销 */
+  s_pool.tagged = (cfg == nullptr) || cfg->tagged;
   for (uint32_t i = 0u; i < 8u; ++i) {
     s_pool.aligned_map[i].aligned = nullptr;
     s_pool.aligned_map[i].raw = nullptr;
@@ -187,36 +208,79 @@ XH_Status CcmStart(void)
   return s_pool.initialized ? XH_STATUS_OK : XH_STATUS_STATE_ERR;
 }
 
+/** tagged 池的统一分配入口：块前置占用者记录头。 */
+void *CcmAllocWithRecord(uint32_t size, const char *tag)
+{
+  const uint32_t total = size + sizeof(TagRecord);
+  void *raw = XH_CCM_TlsfAlloc(s_pool.tlsf, total);
+  if (raw == nullptr) {
+    return nullptr;
+  }
+  auto *rec = static_cast<TagRecord *>(raw);
+  rec->magic = kTagMagic;
+  rec->tag = tag;
+  rec->user_size = size;
+  rec->pad = 0u;
+  return rec + 1;
+}
+
 void *CcmAlloc(uint32_t size)
 {
   if ((!s_pool.initialized) || (size == 0u)) {
     return nullptr;
   }
   const uint32_t token = XH_OS_v1_CriticalEnter();
-  void *ptr = XH_CCM_TlsfAlloc(s_pool.tlsf, size);
+  void *ptr = (s_pool.tagged) ? CcmAllocWithRecord(size, nullptr)
+                              : XH_CCM_TlsfAlloc(s_pool.tlsf, size);
+  XH_OS_v1_CriticalExit(token);
+  return ptr;
+}
+
+void *CcmAllocTagged(uint32_t size, const char *tag)
+{
+  if ((!s_pool.initialized) || (size == 0u)) {
+    return nullptr;
+  }
+  const uint32_t token = XH_OS_v1_CriticalEnter();
+  /* 未开 tagged 模式时退化为普通分配（名字丢弃，Walk 时 tag 为空） */
+  void *ptr = (s_pool.tagged) ? CcmAllocWithRecord(size, tag)
+                              : XH_CCM_TlsfAlloc(s_pool.tlsf, size);
   XH_OS_v1_CriticalExit(token);
   return ptr;
 }
 
 void *CcmAllocAligned(uint32_t size, uint32_t align)
 {
+  return CcmAllocAlignedTagged(size, align, nullptr);
+}
+
+void *CcmAllocAlignedTagged(uint32_t size, uint32_t align, const char *tag)
+{
   if ((!s_pool.initialized) || (size == 0u)) {
     return nullptr;
   }
   if (align <= 8u) {
-    return CcmAlloc(size);
+    return (tag != nullptr) ? CcmAllocTagged(size, tag) : CcmAlloc(size);
   }
   if (!XH_IsPow2(align)) {
     return nullptr;
   }
+  const uint32_t rec = s_pool.tagged ? static_cast<uint32_t>(sizeof(TagRecord)) : 0u;
   /* 多申请 align 字节，取内部对齐地址，并把映射关系记进小表 */
   const uint32_t token = XH_OS_v1_CriticalEnter();
-  void *raw = XH_CCM_TlsfAlloc(s_pool.tlsf, size + align);
+  void *raw = XH_CCM_TlsfAlloc(s_pool.tlsf, size + align + rec);
   if (raw == nullptr) {
     XH_OS_v1_CriticalExit(token);
     return nullptr;
   }
-  const uintptr_t raw_addr = reinterpret_cast<uintptr_t>(raw);
+  if (rec != 0u) {
+    auto *r = static_cast<TagRecord *>(raw);
+    r->magic = kTagMagic;
+    r->tag = tag;
+    r->user_size = size;
+    r->pad = 0u;
+  }
+  const uintptr_t raw_addr = reinterpret_cast<uintptr_t>(raw) + rec;
   const uintptr_t aligned_addr = (raw_addr + (align - 1u)) & ~static_cast<uintptr_t>(align - 1u);
   void *aligned = reinterpret_cast<void *>(aligned_addr);
 
@@ -245,12 +309,28 @@ void CcmFree(void *ptr)
   }
   const uint32_t token = XH_OS_v1_CriticalEnter();
   void *raw = ptr;
+  bool from_map = false;
   for (uint32_t i = 0u; i < 8u; ++i) {
     if (s_pool.aligned_map[i].aligned == ptr) {
       raw = s_pool.aligned_map[i].raw;
+      from_map = true;
       s_pool.aligned_map[i].aligned = nullptr;
       s_pool.aligned_map[i].raw = nullptr;
       break;
+    }
+  }
+  if (s_pool.tagged) {
+    /* 记录头的位置两条路径不同：
+       对齐分配：头就在 TLSF 载荷起点（from_map 时 raw 即头）；
+       普通分配：头在用户指针前 rec 字节。 */
+    if (!from_map) {
+      raw = static_cast<uint8_t *>(ptr) - sizeof(TagRecord);
+    }
+    auto *rec = static_cast<TagRecord *>(raw);
+    if (rec->magic != kTagMagic) {
+      /* 指针不是本池产物：拒绝释放（防误用/防越界写穿头） */
+      XH_OS_v1_CriticalExit(token);
+      return;
     }
   }
   XH_CCM_TlsfFree(s_pool.tlsf, raw);
@@ -288,6 +368,48 @@ XH_Status CcmGetStats(XH_CCM_Stats *out)
   return XH_STATUS_OK;
 }
 
+struct CcmWalkTramp {
+  XH_CCM_WalkFn fn;
+  void *ctx;
+  bool tagged;
+};
+
+void CcmWalkTrampoline(void *ctx, void *payload, uint32_t bytes)
+{
+  auto *w = static_cast<CcmWalkTramp *>(ctx);
+  XH_CCM_BlockInfo info;
+  if (w->tagged) {
+    auto *rec = static_cast<TagRecord *>(payload);
+    if (rec->magic == kTagMagic) {
+      info.ptr = rec + 1;
+      info.size = rec->user_size;
+      info.tag = rec->tag;
+      w->fn(w->ctx, &info);
+      return;
+    }
+    /* magic 不匹配：池内容异常（越界写穿头？），按原始块上报便于诊断 */
+  }
+  info.ptr = payload;
+  info.size = bytes;
+  info.tag = nullptr;
+  w->fn(w->ctx, &info);
+}
+
+XH_Status CcmWalk(XH_CCM_WalkFn fn, void *ctx)
+{
+  if (fn == nullptr) {
+    return XH_STATUS_PTR_NULL;
+  }
+  if (!s_pool.initialized) {
+    return XH_STATUS_STATE_ERR;
+  }
+  CcmWalkTramp tramp = {fn, ctx, s_pool.tagged};
+  const uint32_t token = XH_OS_v1_CriticalEnter();
+  XH_CCM_TlsfWalk(s_pool.tlsf, CcmWalkTrampoline, &tramp);
+  XH_OS_v1_CriticalExit(token);
+  return XH_STATUS_OK;
+}
+
 // ===========================================================================
 // 权威接口（C++）：XH::CCM::Pool
 // ===========================================================================
@@ -298,12 +420,18 @@ XH_Status Pool::Init(const XH_CCM_Config *cfg) { return CcmInit(cfg); }
 XH_Status Pool::Start() { return CcmStart(); }
 
 void *Pool::Alloc(uint32_t size) { return CcmAlloc(size); }
+void *Pool::AllocTagged(uint32_t size, const char *tag) { return CcmAllocTagged(size, tag); }
 void *Pool::AllocAligned(uint32_t size, uint32_t align) { return CcmAllocAligned(size, align); }
+void *Pool::AllocAlignedTagged(uint32_t size, uint32_t align, const char *tag)
+{
+  return CcmAllocAlignedTagged(size, align, tag);
+}
 void Pool::Free(void *ptr) { CcmFree(ptr); }
 
 bool Pool::IsCCM(const void *ptr) { return CcmIsCCM(ptr); }
 XH_Status Pool::Stats(XH_CCM_Stats *out) { return CcmGetStats(out); }
 uint32_t Pool::StaticUsed() { return CcmStaticUsed(); }
+XH_Status Pool::Walk(XH_CCM_WalkFn fn, void *ctx) { return CcmWalk(fn, ctx); }
 
 XH_Status Pool::LoadCode(const void *flash_src, uint32_t size, void **ccm_code) {
   return CcmLoadCode(flash_src, size, ccm_code);
@@ -324,13 +452,20 @@ extern "C" {
 XH_Status XH_CCM_v1_Init(const XH_CCM_Config *cfg) { return XH::CCM::Pool::Init(cfg); }
 XH_Status XH_CCM_v1_Start(void) { return XH::CCM::Pool::Start(); }
 void *XH_CCM_v1_Alloc(uint32_t size) { return XH::CCM::Pool::Alloc(size); }
+void *XH_CCM_v1_AllocTagged(uint32_t size, const char *tag) {
+  return XH::CCM::Pool::AllocTagged(size, tag);
+}
 void *XH_CCM_v1_AllocAligned(uint32_t size, uint32_t align) {
   return XH::CCM::Pool::AllocAligned(size, align);
+}
+void *XH_CCM_v1_AllocAlignedTagged(uint32_t size, uint32_t align, const char *tag) {
+  return XH::CCM::Pool::AllocAlignedTagged(size, align, tag);
 }
 void XH_CCM_v1_Free(void *ptr) { XH::CCM::Pool::Free(ptr); }
 bool XH_CCM_v1_IsCCM(const void *ptr) { return XH::CCM::Pool::IsCCM(ptr); }
 uint32_t XH_CCM_v1_StaticUsed(void) { return XH::CCM::Pool::StaticUsed(); }
 XH_Status XH_CCM_v1_GetStats(XH_CCM_Stats *out) { return XH::CCM::Pool::Stats(out); }
+XH_Status XH_CCM_v1_Walk(XH_CCM_WalkFn fn, void *ctx) { return XH::CCM::Pool::Walk(fn, ctx); }
 XH_Status XH_CCM_v1_LoadCode(const void *flash_src, uint32_t size, void **ccm_code) {
   return XH::CCM::Pool::LoadCode(flash_src, size, ccm_code);
 }
@@ -351,7 +486,7 @@ volatile uint32_t g_ccm_thread_stack_count = 0u;
 
 void *XH_OS_v1_AllocThreadStack(uint32_t size)
 {
-  void *p = XH::CCM::Pool::AllocAligned(size, 8u);
+  void *p = XH::CCM::Pool::AllocAlignedTagged(size, 8u, "os.thread_stack");
   if (p != nullptr) {
     g_ccm_thread_stack_last = reinterpret_cast<uint32_t>(p);
     ++g_ccm_thread_stack_count;

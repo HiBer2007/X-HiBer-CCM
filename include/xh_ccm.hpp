@@ -86,7 +86,10 @@ class Pool {
   static XH_Status Start();
 
   static void *Alloc(uint32_t size);
+  /** @brief 分配并登记占用者名（tag 须为持久字符串，推荐字面量）。 */
+  static void *AllocTagged(uint32_t size, const char *tag);
   static void *AllocAligned(uint32_t size, uint32_t align);
+  static void *AllocAlignedTagged(uint32_t size, uint32_t align, const char *tag);
   static void Free(void *ptr);
 
   static bool IsCCM(const void *ptr);
@@ -94,6 +97,9 @@ class Pool {
 
   /** @brief 命名静态块的链接期实际占用（字节；无链接片段的工程为 0）。 */
   static uint32_t StaticUsed();
+
+  /** @brief 枚举当前存活的运行期分配块（占用者名、大小、指针）。 */
+  static XH_Status Walk(XH_CCM_WalkFn fn, void *ctx);
 
   /** @brief 把 Flash 里的机器码搬到 CCM，返回可直接调用的入口。 */
   static XH_Status LoadCode(const void *flash_src, uint32_t size, void **ccm_code);

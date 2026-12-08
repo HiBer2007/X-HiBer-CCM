@@ -414,3 +414,23 @@ bool XH_CCM_TlsfCheck(XH_CCM_Tlsf *t)
   /* 链尾是大小为 0 的 epilogue 哨兵，但它实际占用一个最小块的空间 */
   return (total + XH_TLSF_MIN_BLOCK) == t->capacity;
 }
+
+void XH_CCM_TlsfWalk(const XH_CCM_Tlsf *t, XH_CCM_TlsfWalkFn fn, void *ctx)
+{
+  if ((t == NULL) || (t->blocks == NULL) || (fn == NULL)) {
+    return;
+  }
+  /* 跳过 prologue（首块，恒为已用哨兵），沿物理链走到 size==0 的 epilogue */
+  XH_CCM_Block *block = xh_block_next(t->blocks);
+  while (block != NULL) {
+    const uint32_t size = xh_block_size(block);
+    if (size == 0u) {
+      break;
+    }
+    if (xh_block_is_used(block)) {
+      const uint32_t bytes = (size > XH_TLSF_HEADER_SIZE) ? (size - XH_TLSF_HEADER_SIZE) : 0u;
+      fn(ctx, xh_block_payload(block), bytes);
+    }
+    block = xh_block_next(block);
+  }
+}

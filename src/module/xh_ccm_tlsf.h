@@ -59,6 +59,15 @@ void XH_CCM_TlsfFree(XH_CCM_Tlsf *t, void *ptr);
 /** @brief 已分配块的实际可用载荷大小。 */
 uint32_t XH_CCM_TlsfPayloadSize(XH_CCM_Tlsf *t, void *ptr);
 
+/** @brief 遍历回调：payload 为块的用户指针，bytes 为其可用字节数。 */
+typedef void (*XH_CCM_TlsfWalkFn)(void *ctx, void *payload, uint32_t bytes);
+
+/**
+ * @brief 遍历池内所有**已分配**块（物理链顺序，跳过空闲块与哨兵）。
+ *        O(n)，只读；配合上层记录头即可枚举占用者。
+ */
+void XH_CCM_TlsfWalk(const XH_CCM_Tlsf *t, XH_CCM_TlsfWalkFn fn, void *ctx);
+
 /** @brief 读取统计。 */
 XH_Status XH_CCM_TlsfGetStats(XH_CCM_Tlsf *t, XH_CCM_TlsfStats *out);
 
