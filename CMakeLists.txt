@@ -53,9 +53,7 @@ if(TARGET stm32cubemx)
             ${CMAKE_CURRENT_SOURCE_DIR}/src/bsp/hal1/xh_ccm_init.s
         )
     endif()
-    # CMAKE_CURRENT_SOURCE_DIR is this library's own source dir, resolved by
-    # CMake at configure time -- not a hardcoded path. Add it to the linker
-    # search path so the project .ld's `INCLUDE "xh_ccm_stm32f4.ldi"` resolves.
+    # Add the linker search path for the project .ld's `INCLUDE "xh_ccm_stm32f4.ldi"`.
     message(STATUS "X-HiBer-CCM: MCU project detected -- linker fragment: "
                    "ld/xh_ccm_stm32f4.ldi (INCLUDE it from the project .ld, "
                    "add -L${CMAKE_CURRENT_SOURCE_DIR}/ld to link options)")

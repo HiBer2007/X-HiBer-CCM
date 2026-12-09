@@ -104,12 +104,18 @@ def main():
     print("=" * 64)
 
     if blocks:
-        # Tabs for column separation: the terminal/OS owns alignment,
-        # so no hand-padded spaces that break under different fonts.
-        print(f"Named static block\tbytes\taddress")
+        # Pad column 1 to a multiple of the common tab width (8) before the
+        # tab, so every row's tab advances to the SAME stop regardless of
+        # the viewer's tab width (4 or 8). Alignment stays the terminal's job.
+        rows = []
         for name, addr, size in sorted(blocks, key=lambda b: b[1]):
             short = name.rsplit(".", 1)[-1] if ".xh_ccm.obj." in name else name
-            print(f"{short}\t{size}\t0x{addr:08X}")
+            rows.append((short, size, addr))
+        col1 = max([len("Named static block")] + [len(r[0]) for r in rows])
+        col1 = ((col1 + 7) // 8) * 8
+        print("Named static block".ljust(col1) + "\tbytes\taddress")
+        for short, size, addr in rows:
+            print(short.ljust(col1) + f"\t{size}\t0x{addr:08X}")
     else:
         print("Named static blocks: none (.xh_ccm.obj.* is empty)")
 
@@ -118,12 +124,17 @@ def main():
     pool_size = (e_pool - s_pool) if (s_pool is not None and e_pool is not None) else None
 
     print("-" * 64)
-    print(f"CCM code section (.xh_ccm_code):\t{code_used} B")
-    print(f"Named static blocks total:\t{static_used} B")
+    summary = [
+        ("CCM code section (.xh_ccm_code)", f"{code_used} B"),
+        ("Named static blocks total", f"{static_used} B"),
+    ]
     if pool_size is not None:
-        print(f"Runtime pool available (not counted as used):\t{pool_size} B")
+        summary.append(("Runtime pool available (not counted as used)", f"{pool_size} B"))
     else:
-        print("Runtime pool available: pool symbols not exported (chip default range)")
+        summary.append(("Runtime pool available", "pool symbols not exported (chip default)"))
+    col = ((max(len(label) for label, _ in summary) + 7) // 8) * 8
+    for label, value in summary:
+        print(label.ljust(col) + "\t" + value)
     total_used = code_used + static_used
     pct = total_used * 100.0 / length
     print(f"Total actual usage: {total_used} B / {length} B = {pct:.2f}%")
