@@ -104,24 +104,38 @@ def main():
     print("=" * 64)
 
     if blocks:
-        # Pad column 1 to a multiple of the common tab width (8) before the
-        # tab, so every row's tab advances to the SAME stop regardless of
-        # the viewer's tab width (4 or 8). Alignment stays the terminal's job.
         rows = []
         for name, addr, size in sorted(blocks, key=lambda b: b[1]):
             short = name.rsplit(".", 1)[-1] if ".xh_ccm.obj." in name else name
-            rows.append((short, size, addr))
-        col1 = max([len("Named static block")] + [len(r[0]) for r in rows])
-        col1 = ((col1 + 7) // 8) * 8
-        print("Named static block".ljust(col1) + "\tbytes\taddress")
+            rows.append((short, str(size), f"0x{addr:08X}"))
+
+        # Pad EVERY column to a tab stop (multiple of 8) using the widest
+        # value actually present, then emit one real tab. Column N+1 always
+        # starts at a tab stop no matter how large a value grows (millions,
+        # billions, longer symbol names), and alignment is still the
+        # terminal's job -- no hand-guessed space counts.
+        def tab_width(values):
+            w = max(len(v) for v in values)
+            return ((w + 7) // 8) * 8
+
+        heads = ("Named static block", "bytes", "address")
+        cols = [list(c) for c in zip(heads, *rows)] if rows else [[h] for h in heads]
+        w0 = tab_width(cols[0])
+        w1 = tab_width(cols[1])
+        print(f"{heads[0]:<{w0}}\t{heads[1]:>{w1}}\t{heads[2]}")
         for short, size, addr in rows:
-            print(short.ljust(col1) + f"\t{size}\t0x{addr:08X}")
+            print(f"{short:<{w0}}\t{size:>{w1}}\t{addr}")
     else:
         print("Named static blocks: none (.xh_ccm.obj.* is empty)")
 
     code_used = (e_code - s_code) if (s_code is not None and e_code is not None) else 0
     static_used = (e_static - s_static) if (s_static is not None and e_static is not None) else 0
     pool_size = (e_pool - s_pool) if (s_pool is not None and e_pool is not None) else None
+    region_overflow = False
+    if pool_size is not None and pool_size < 0:
+        # Sections grew past the region end: never print a negative "available".
+        pool_size = 0
+        region_overflow = True
 
     print("-" * 64)
     summary = [
@@ -129,17 +143,23 @@ def main():
         ("Named static blocks total", f"{static_used} B"),
     ]
     if pool_size is not None:
-        summary.append(("Runtime pool available (not counted as used)", f"{pool_size} B"))
+        if region_overflow:
+            summary.append(("Runtime pool available (not counted as used)",
+                            "0 B  <-- REGION OVERFLOW: sections exceed CCM end"))
+        else:
+            summary.append(("Runtime pool available (not counted as used)", f"{pool_size} B"))
     else:
         summary.append(("Runtime pool available", "pool symbols not exported (chip default)"))
-    col = ((max(len(label) for label, _ in summary) + 7) // 8) * 8
+    sw = ((max(len(label) for label, _ in summary) + 7) // 8) * 8
     for label, value in summary:
-        print(label.ljust(col) + "\t" + value)
+        print(f"{label:<{sw}}\t{value}")
     total_used = code_used + static_used
     pct = total_used * 100.0 / length
     print(f"Total actual usage: {total_used} B / {length} B = {pct:.2f}%")
+    if region_overflow:
+        print("ERROR: CCM sections overflow the region; fix sizes or the linker fragment.")
     print("(runtime allocations inside the pool are tracked by XH_CCM_v1_GetStats)")
-    return 0
+    return 1 if region_overflow else 0
 
 
 if __name__ == "__main__":
